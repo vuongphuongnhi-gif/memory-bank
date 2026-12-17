@@ -14,6 +14,7 @@
   --noteink: light-dark(#3b3200, #f3e7a6);
   --mine: light-dark(#ffe0e6, #3c1d24);
   --learn: light-dark(#e4f4d8, #22331a);
+  --adv: light-dark(#e3eefb, #16263a);
 }
 * { box-sizing: border-box; min-width: 0; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 Literata, Georgia, serif; overflow-x: clip; }
@@ -124,6 +125,11 @@ aside { position: sticky; top: 76px; max-height: calc(100vh - 92px); overflow: a
 .sticky .meta .link { color: inherit; font-size: 12px; }
 .sticky.learned { background: var(--learn); color: var(--ink); }
 .sticky.note { background: var(--mine); color: var(--ink); }
+.sticky.advice { background: var(--adv); color: var(--ink); }
+.sticky.advice .tag { background: var(--prb); }
+.closed-note { border-left: 4px solid var(--ok); padding: 4px 0 4px 12px; margin: 8px 0; }
+.weak { border-left: 4px solid var(--pr); padding: 4px 0 4px 12px; margin: 8px 0; }
+.past.base summary { color: var(--mut); }
 .sticky .tag { position: absolute; top: -8px; right: 8px; font-size: 11px; background: var(--ok); color: #fff; padding: 0 6px; border-radius: 4px; }
 .flag { border: 1px solid var(--ca); color: var(--ca); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
 .none { font-size: 14px; color: var(--mut); }
