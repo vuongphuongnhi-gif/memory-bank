@@ -40,7 +40,9 @@ export default function App() {
           <button className="menu" onClick={() => setListOpen(!listOpen)} aria-expanded={listOpen} aria-controls="sidebar">
             Cases
           </button>
-          <b className="brand">Memory Bank case desk</b>
+          <b className="brand">
+            <span className="tri">▲</span>Memory Bank<span className="slash">/ Case desk</span>
+          </b>
           <label className="me">
             I am
             <select value={me} onChange={(e) => setMe(e.target.value)}>
