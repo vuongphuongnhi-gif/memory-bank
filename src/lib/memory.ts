@@ -4,7 +4,7 @@
  * No React here, so all of it is unit-tested in memory.test.ts.
  */
 import type { Case, Data, Lesson, Note, Ticket } from "./types";
-import { FUND_NUMBERS, PARTS, SCOPING_LESSON_PART, TYPE_STAGE, daysBetween, fmtDate, splitFundName, today } from "./stages";
+import { FUND_NUMBERS, PARTS, SCOPING_LESSON_PART, TYPE_STAGE, daysBetween, firstName, fmtDate, splitFundName, today } from "./stages";
 
 export const isActive = (d: Data, name: string) => d.staff[name] === "Active";
 export const activeStaff = (d: Data) => Object.keys(d.staff).filter((n) => isActive(d, n));
@@ -96,32 +96,59 @@ export const lessonPart = (l: Lesson) => (l.stage === 1 ? SCOPING_LESSON_PART[l.
 /** A sticky note as the screen shows it, whatever it came from. */
 export interface Sticky {
   id: string;
-  kind: "lesson" | "learned" | "note" | "advice";
+  kind: "lesson" | "learned" | "tip" | "advice";
+  label: string; // shown on the note's tag, e.g. "Linh's tip", "Sara's fix", "Team lesson"
   title: string;
   body: string;
   meta: string;
+  sources: string[]; // case ids the note came from, so anyone can check it
+  author?: string;
+  confirmable: boolean; // a person can confirm it is still true
 }
+
+const caseIds = (s: string) => s.match(/C-\d+/g) ?? [];
+const possessive = (name: string) => `${firstName(name)}'s`;
 
 /** Everything to stick on one part of one stage of a case. */
 export function stickiesFor(d: Data, c: Case, stage: number, part: string): Sticky[] {
   const out: Sticky[] = firstTimeAdvice(d, c, stage, part);
   for (const l of lessonsFor(d, c))
     if (l.stage === stage && lessonPart(l) === part)
-      out.push({ id: l.id, kind: "lesson", title: l.text, body: l.why, meta: `${l.id} · seen on ${l.src}${l.status === "Check before use" ? " · check before use" : ""}` });
-  // fixes saved in the app as lessons, from cases with the same law firm (or fund admin, from stage 4)
+      out.push({
+        id: l.id,
+        kind: "lesson",
+        label: "Team lesson",
+        title: l.text,
+        body: l.why,
+        meta: `${l.id} · confirmed by ${l.by}, ${l.when}${l.status === "Check before use" ? " · check before use" : ""}`,
+        sources: caseIds(l.src),
+        confirmable: true,
+      });
+  // fixes saved as lessons on cases with the same law firm (or fund admin, from stage 4)
   for (const t of d.tickets) {
     if (!t.lesson || t.status !== "Resolved" || t.case === c.id || ticketStage(t) !== stage || partOf(t) !== part) continue;
     const tc = getCase(d, t.case);
+    const who = t.resolvedBy ?? t.to ?? t.by;
     if (tc && partyFor(tc, stage) === partyFor(c, stage))
-      out.push({ id: t.id, kind: "learned", title: t.title, body: `What worked: ${t.fix}`, meta: `Saved on ${t.case} by ${t.resolvedBy ?? t.to ?? t.by}, ${fmtDate(t.closed)}` });
+      out.push({ id: t.id, kind: "learned", label: `${possessive(who)} fix`, title: t.title, body: `What worked: ${t.fix}`, meta: `${t.id}, ${fmtDate(t.closed)}`, sources: [t.case], author: who, confirmable: true });
   }
+  // tips: this case's own, plus shared tips from similar cases
   for (const n of d.notes) {
     if (n.stage !== stage || n.part !== part) continue;
-    if (n.case === c.id) out.push({ id: n.id, kind: "note", title: n.text, body: "", meta: `${n.by}, ${fmtDate(n.at)}${n.share ? " · shared with similar cases" : ""}` });
-    else if (n.share) {
-      const nc = getCase(d, n.case);
-      if (nc && partyFor(nc, stage) === partyFor(c, stage)) out.push({ id: n.id, kind: "learned", title: n.text, body: "", meta: `Note from ${n.case} by ${n.by}, ${fmtDate(n.at)}` });
-    }
+    const nc = getCase(d, n.case);
+    const shared = n.case !== c.id && n.share && nc && partyFor(nc, stage) === partyFor(c, stage);
+    if (n.case === c.id || shared)
+      out.push({
+        id: n.id,
+        kind: "tip",
+        label: `${possessive(n.by)} tip`,
+        title: n.text,
+        body: "",
+        meta: `${fmtDate(n.at)}${n.case === c.id ? (n.share ? " · shared with similar cases" : " · this case only") : ""}`,
+        sources: n.case === c.id ? [] : [n.case],
+        author: n.by,
+        confirmable: n.case !== c.id,
+      });
   }
   return out;
 }
@@ -144,7 +171,8 @@ export function newness(d: Data, c: Case) {
 export function firstTimeAdvice(d: Data, c: Case, stage: number, part: string): Sticky[] {
   const n = newness(d, c);
   const out: Sticky[] = [];
-  const add = (key: string, title: string, body: string) => out.push({ id: `advice-${key}`, kind: "advice", title, body, meta: "General advice for a first time" });
+  const add = (key: string, title: string, body: string) =>
+    out.push({ id: `advice-${key}`, kind: "advice", label: "No memory: start here", title, body, meta: "General advice for a first time", sources: [], confirmable: false });
   if (n.law) {
     if (stage === 1 && part === "law") add("law1", `Ask ${c.law} for their comments from a recent subscription review`, "There is no history with this firm. Their past comments are the fastest way to learn what they will ask for.");
     if (stage === 2 && part === "Subscription agreement") add("law2", `Agree signature pages and section order with ${c.law} before building`, "These were the most common counsel comments from other firms (signature pages on 6 cases, section order on 5).");
@@ -170,11 +198,12 @@ export function firstTimeAdvice(d: Data, c: Case, stage: number, part: string): 
 export function baseRate(d: Data, stage: number, part: string) {
   const closed = d.cases.filter((x) => x.stage === 6);
   const hits = problemsAt(d, closed, stage, part);
-  const byTitle = new Map<string, { title: string; fix: string; n: number }>();
+  const byTitle = new Map<string, { title: string; fix: string; n: number; cases: string[] }>();
   for (const h of hits)
     for (const t of h.tickets) {
-      const e = byTitle.get(t.title) ?? { title: t.title, fix: t.fix, n: 0 };
+      const e = byTitle.get(t.title) ?? { title: t.title, fix: t.fix, n: 0, cases: [] };
       e.n += 1;
+      e.cases.push(h.case.id);
       if (!e.fix && t.fix) e.fix = t.fix;
       byTitle.set(t.title, e);
     }

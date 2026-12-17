@@ -98,4 +98,5 @@ export interface Data {
   notes: Note[];
   staff: Record<string, string>; // name -> Active | Left
   checks: Record<string, Record<string, boolean>>; // case id -> part key -> checked
+  confirms: Record<string, { by: string; at: string }>; // sticky id -> who last confirmed it is still true
 }

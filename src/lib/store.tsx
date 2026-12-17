@@ -10,11 +10,11 @@ const KEY = "memory-bank:v1";
 
 function seedData(): Data {
   const s = structuredClone(seed) as unknown as Omit<Data, "checks">;
-  return { ...s, checks: {} };
+  return { ...s, checks: {}, confirms: {} };
 }
 
 /** What people saved wins; anything added to the sample data since they last visited is added alongside it. */
-export function mergeSaved(base: Data, saved: Pick<Data, "cases" | "tickets" | "emails" | "notes"> & { checks?: Data["checks"] }): Data {
+export function mergeSaved(base: Data, saved: Pick<Data, "cases" | "tickets" | "emails" | "notes"> & { checks?: Data["checks"]; confirms?: Data["confirms"] }): Data {
   const byId = <T extends { id: string }>(seedList: T[], savedList: T[]) => {
     const ids = new Set(savedList.map((x) => x.id));
     return [...seedList.filter((x) => !ids.has(x.id)), ...savedList];
@@ -26,6 +26,7 @@ export function mergeSaved(base: Data, saved: Pick<Data, "cases" | "tickets" | "
     emails: byId(base.emails, saved.emails),
     notes: byId(base.notes, saved.notes),
     checks: saved.checks ?? {},
+    confirms: saved.confirms ?? {},
   };
 }
 
@@ -39,7 +40,7 @@ function load(): Data {
       if (!ok) return base;
       // Lessons and staff always come from the latest sample data. For everything else, what people saved wins,
       // and anything new in the sample data (added after they first visited) is added alongside it.
-      return mergeSaved(base, saved as Pick<Data, "cases" | "tickets" | "emails" | "notes"> & { checks?: Data["checks"] });
+      return mergeSaved(base, saved as Pick<Data, "cases" | "tickets" | "emails" | "notes"> & { checks?: Data["checks"]; confirms?: Data["confirms"] });
     }
   } catch {
     /* storage unavailable or corrupt: start from the sample data */
@@ -60,6 +61,7 @@ interface Store {
   saveNote: (n: Note) => void;
   deleteNote: (id: string) => void;
   setCheck: (caseId: string, key: string, on: boolean) => void;
+  confirm: (stickyId: string) => void;
   reset: () => void;
   exportJson: () => void;
 }
@@ -78,8 +80,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
-      const { cases, tickets, emails, notes, checks } = data;
-      localStorage.setItem(KEY, JSON.stringify({ cases, tickets, emails, notes, checks }));
+      const { cases, tickets, emails, notes, checks, confirms } = data;
+      localStorage.setItem(KEY, JSON.stringify({ cases, tickets, emails, notes, checks, confirms }));
     } catch {
       /* private mode or full storage: keep working in memory */
     }
@@ -110,6 +112,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       updateEmail: (id, p) => setData((d) => ({ ...d, emails: patch(d.emails, id, p) })),
       saveNote: (n) => setData((d) => ({ ...d, notes: upsert(d.notes, n) })),
       deleteNote: (id) => setData((d) => ({ ...d, notes: d.notes.filter((n) => n.id !== id) })),
+      confirm: (id) => setData((d) => ({ ...d, confirms: { ...d.confirms, [id]: { by: me, at: new Date().toISOString().slice(0, 10) } } })),
       setCheck: (caseId, key, on) => setData((d) => ({ ...d, checks: { ...d.checks, [caseId]: { ...(d.checks[caseId] ?? {}), [key]: on } } })),
       reset: () => setData(seedData()),
       exportJson: () => {
