@@ -7,7 +7,7 @@ import type { Case } from "../lib/types";
 export function CaseList({ current, onPick }: { current: string; onPick: (id: string) => void }) {
   const { data, me } = useStore();
   const [q, setQ] = useState("");
-  const match = (c: Case) => !q || `${c.id} ${c.client} ${c.fund} ${c.law} ${c.admin} ${c.owner}`.toLowerCase().includes(q.toLowerCase());
+  const match = (c: Case) => !q || `${c.id} ${c.client} ${c.fund} ${c.ftype} ${c.law} ${c.admin} ${c.dom.join(" ")} ${c.owner}`.toLowerCase().includes(q.toLowerCase());
   const all = [...data.cases].sort((a, b) => b.id.localeCompare(a.id)).filter(match);
   const mine = all.filter((c) => c.stage < 6 && c.owner === me);
   const others = all.filter((c) => c.stage < 6 && c.owner !== me);
@@ -40,7 +40,7 @@ export function CaseList({ current, onPick }: { current: string; onPick: (id: st
 
   return (
     <nav className="case-list" aria-label="Cases">
-      <input type="search" placeholder="Find a case, firm or person" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a case" />
+      <input type="search" placeholder="Find a case, firm, fund type or person" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a case" />
       <h3>My open cases ({mine.length})</h3>
       <ul>{mine.length ? mine.map(item) : <li className="sm mut empty">None. Pick yourself under "I am" to see yours.</li>}</ul>
       <h3>Other open cases ({others.length})</h3>

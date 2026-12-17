@@ -1,22 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../lib/store";
-import { today } from "../lib/stages";
-import { hotspots, nextId, routeCase, whatsNew } from "../lib/memory";
+import { FUND_NUMBERS, FUND_TYPES, fundName, splitFundName, today } from "../lib/stages";
+import { clientDefaults, hotspots, nextFundNumber, nextId, routeCase, whatsNew } from "../lib/memory";
 import type { Case } from "../lib/types";
+
+const BLANK = { client: "", series: "Fund", number: "I", ftype: "", law: "", tpl: "", admin: "", dom: [] as string[], veh: 1, inv: 50, close: "" };
 
 /** Dialog for a new case. Shows who it will go to and what to watch for before it is saved. */
 export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (id: string) => void }) {
   const { data, me, saveCase } = useStore();
   const ref = useRef<HTMLDialogElement>(null);
-  const blank = { client: "", fund: "", law: "", tpl: "", admin: "", dom: [] as string[], veh: 1, inv: 50, close: "" };
-  const [f, setF] = useState(blank);
+  const [f, setF] = useState(BLANK);
   const [err, setErr] = useState("");
 
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
     if (open && !d.open) {
-      setF(blank);
+      setF(BLANK);
       setErr("");
       d.showModal();
     }
@@ -24,14 +25,24 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
   }, [open]);
 
   const uniq = (k: "client" | "law" | "admin" | "tpl") => [...new Set(data.cases.map((c) => c[k]).filter(Boolean))].sort();
+  const seriesList = [...new Set(data.cases.map((c) => splitFundName(c.fund).series))].sort();
   const doms = [...new Set(data.cases.flatMap((c) => c.dom))].sort();
-  const set = (k: keyof typeof blank, v: string | number | string[]) => setF((x) => ({ ...x, [k]: v }));
+  const set = (k: keyof typeof BLANK, v: string | number | string[]) => setF((x) => ({ ...x, [k]: v }));
 
+  // A known client: pre-fill the fund series, the next fund number and the fund type from their last fund.
+  const setClient = (client: string) => {
+    const known = clientDefaults(data, client.trim());
+    setF((x) => (known ? { ...x, client, series: known.series, ftype: known.ftype, number: nextFundNumber(data, client.trim(), known.series) } : { ...x, client }));
+  };
+  const setSeries = (series: string) => setF((x) => ({ ...x, series, number: clientDefaults(data, x.client.trim()) ? nextFundNumber(data, x.client.trim(), series) : x.number }));
+
+  const name = fundName(f.series, f.number);
+  const taken = data.cases.some((c) => c.client.toLowerCase() === f.client.trim().toLowerCase() && c.fund.toLowerCase() === name.toLowerCase());
   const draft: Case = {
     id: "new",
     client: f.client.trim(),
-    fund: f.fund.trim(),
-    ftype: "",
+    fund: name,
+    ftype: f.ftype,
     law: f.law.trim(),
     tpl: f.tpl.trim(),
     admin: f.admin.trim(),
@@ -44,13 +55,13 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
     close: f.close,
     stage: 1,
   };
-  const ready = draft.law && draft.admin;
-  const route = ready ? routeCase(data, draft) : null;
+  const route = draft.law && draft.admin ? routeCase(data, draft) : null;
   const preview = route ? { ...draft, owner: route.to } : null;
 
   const create = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft.client || !draft.fund || !draft.law || !draft.admin || !draft.close) return setErr("Fill in client, fund, law firm, fund admin and first close.");
+    if (!draft.client || !draft.law || !draft.admin || !draft.close || !draft.ftype) return setErr("Fill in client, fund type, law firm, fund admin and first close.");
+    if (taken) return setErr(`${draft.client} ${name} already exists. Pick the next fund number.`);
     if (!draft.dom.length) return setErr("Pick at least one domicile.");
     const id = nextId(data.cases.map((c) => c.id), "C-");
     saveCase({ ...draft, id, owner: route!.to, ownerWhy: route!.why, createdBy: me });
@@ -62,18 +73,43 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
       <form className="new-case" onSubmit={create}>
         <h2 id="nc-title">New case</h2>
         <datalist id="dl-client">{uniq("client").map((v) => <option key={v} value={v} />)}</datalist>
+        <datalist id="dl-series">{seriesList.map((v) => <option key={v} value={v} />)}</datalist>
         <datalist id="dl-law">{uniq("law").map((v) => <option key={v} value={v} />)}</datalist>
         <datalist id="dl-admin">{uniq("admin").map((v) => <option key={v} value={v} />)}</datalist>
         <datalist id="dl-tpl">{uniq("tpl").map((v) => <option key={v} value={v} />)}</datalist>
         <div className="two">
           <label>
             Client
-            <input list="dl-client" maxLength={120} value={f.client} onChange={(e) => set("client", e.target.value)} required />
+            <input list="dl-client" maxLength={120} value={f.client} onChange={(e) => setClient(e.target.value)} required />
           </label>
           <label>
-            Fund
-            <input maxLength={120} value={f.fund} onChange={(e) => set("fund", e.target.value)} placeholder="e.g. Fund III" required />
+            Fund type
+            <select value={f.ftype} onChange={(e) => set("ftype", e.target.value)} required>
+              <option value="">Choose a type</option>
+              {FUND_TYPES.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
           </label>
+          <label>
+            Fund series
+            <input list="dl-series" maxLength={80} value={f.series} onChange={(e) => setSeries(e.target.value)} placeholder="e.g. Fund, Credit, Asia Fund" />
+          </label>
+          <label>
+            Fund number
+            <select value={f.number} onChange={(e) => set("number", e.target.value)}>
+              <option value="">No number</option>
+              {FUND_NUMBERS.map((n) => (
+                <option key={n}>{n}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <p className={"sm " + (taken ? "err" : "mut")} style={{ margin: 0 }}>
+          Fund name: <b>{name}</b>
+          {taken ? " already exists for this client" : ""}
+        </p>
+        <div className="two">
           <label>
             Law firm
             <input list="dl-law" maxLength={120} value={f.law} onChange={(e) => set("law", e.target.value)} required />
@@ -92,7 +128,7 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
           </label>
           <label>
             Vehicles
-            <input type="number" min={1} max={20} value={f.veh} onChange={(e) => set("veh", Math.max(1, Number(e.target.value) || 1))} />
+            <input type="number" min={1} max={20} value={f.veh} onChange={(e) => set("veh", Math.min(20, Math.max(1, Number(e.target.value) || 1)))} />
           </label>
           <label>
             Investors (approx.)

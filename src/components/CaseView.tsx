@@ -51,6 +51,11 @@ export function CaseView({ c }: { c: Case }) {
             <b>Owner</b> {c.owner}
             {!isActive(data, c.owner) && <span className="left"> (left)</span>}
           </span>
+          {c.ftype && (
+            <span>
+              <b>Fund type</b> {c.ftype}
+            </span>
+          )}
           <span>
             <b>Law firm</b> {c.law}
           </span>
@@ -76,7 +81,7 @@ export function CaseView({ c }: { c: Case }) {
         )}
         <p className="sm similar">
           <b>Similar past cases ({similar.length}):</b> {similar.map((x) => x.id).join(", ")}{" "}
-          <span className="mut">· closed cases with the same law firm, fund admin, client or domicile</span>
+          <span className="mut">· closed cases with the same law firm, fund admin, client, fund type or domicile</span>
         </p>
       </header>
 
