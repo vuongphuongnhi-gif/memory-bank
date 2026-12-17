@@ -13,6 +13,22 @@ function seedData(): Data {
   return { ...s, checks: {} };
 }
 
+/** What people saved wins; anything added to the sample data since they last visited is added alongside it. */
+export function mergeSaved(base: Data, saved: Pick<Data, "cases" | "tickets" | "emails" | "notes"> & { checks?: Data["checks"] }): Data {
+  const byId = <T extends { id: string }>(seedList: T[], savedList: T[]) => {
+    const ids = new Set(savedList.map((x) => x.id));
+    return [...seedList.filter((x) => !ids.has(x.id)), ...savedList];
+  };
+  return {
+    ...base,
+    cases: byId(base.cases, saved.cases),
+    tickets: byId(base.tickets, saved.tickets),
+    emails: byId(base.emails, saved.emails),
+    notes: byId(base.notes, saved.notes),
+    checks: saved.checks ?? {},
+  };
+}
+
 function load(): Data {
   try {
     const raw = localStorage.getItem(KEY);
@@ -21,8 +37,9 @@ function load(): Data {
       const base = seedData();
       const ok = ["cases", "tickets", "emails", "notes"].every((k) => Array.isArray((saved as Record<string, unknown>)[k]));
       if (!ok) return base;
-      // lessons and staff always come from the latest seed; work people did is kept
-      return { ...base, ...saved, lessons: base.lessons, staff: base.staff, checks: saved.checks ?? {} };
+      // Lessons and staff always come from the latest sample data. For everything else, what people saved wins,
+      // and anything new in the sample data (added after they first visited) is added alongside it.
+      return mergeSaved(base, saved as Pick<Data, "cases" | "tickets" | "emails" | "notes"> & { checks?: Data["checks"] });
     }
   } catch {
     /* storage unavailable or corrupt: start from the sample data */

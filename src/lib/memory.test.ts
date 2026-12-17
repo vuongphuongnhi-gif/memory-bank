@@ -3,8 +3,11 @@ import seed from "../data/seed.json";
 import type { Case, Data } from "./types";
 import { fundName, splitFundName } from "./stages";
 import {
+  baseRate,
   clientDefaults,
+  firstTimeAdvice,
   getCase,
+  hasCloseMatches,
   hotspots,
   lessonsFor,
   nextFundNumber,
@@ -187,5 +190,29 @@ describe("fund type and fund names", () => {
     expect(nextFundNumber(d, "Saltmarsh Capital", "Credit")).toBe("III");
     expect(nextFundNumber(d, "Brand New Client", "Fund")).toBe("I");
     expect(clientDefaults(d, "Saltmarsh Capital")).toEqual({ series: "Credit", ftype: "Private credit" });
+  });
+});
+
+describe("a completely new case", () => {
+  const brandNew = (): Case => ({ id: "X", client: "Ashgrove Partners", fund: "Fund I", ftype: "Private credit", law: "Whitfield & Crane", tpl: "", admin: "Kingsway Fund Services", dom: ["Ireland"], struct: "Standalone", veh: 1, inv: 40, owner: "Linh Pham", opened: "2026-12-20", close: "2027-04-30", stage: 1 });
+
+  it("knows there are no close matches", () => {
+    expect(hasCloseMatches(data(), brandNew())).toBe(false);
+    const d = data();
+    expect(hasCloseMatches(d, getCase(d, "C-131")!)).toBe(true);
+  });
+
+  it("gives first-time advice for a new law firm, fund admin and domicile", () => {
+    const d = data(), c = brandNew();
+    expect(firstTimeAdvice(d, c, 1, "law")[0].title).toMatch(/Whitfield & Crane/);
+    expect(firstTimeAdvice(d, c, 5, "Export file")[0].title).toMatch(/sample import file/);
+    expect(firstTimeAdvice(d, c, 1, "dom")[0].title).toMatch(/Ireland/);
+    expect(firstTimeAdvice(d, getCase(d, "C-131")!, 1, "law")).toEqual([]);
+  });
+
+  it("falls back to what usually goes wrong across all past cases", () => {
+    const r = baseRate(data(), 4, "AML checklist");
+    expect(r.hits).toBeGreaterThan(0);
+    expect(r.top.length).toBeGreaterThan(0);
   });
 });

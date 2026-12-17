@@ -96,7 +96,7 @@ export const lessonPart = (l: Lesson) => (l.stage === 1 ? SCOPING_LESSON_PART[l.
 /** A sticky note as the screen shows it, whatever it came from. */
 export interface Sticky {
   id: string;
-  kind: "lesson" | "learned" | "note";
+  kind: "lesson" | "learned" | "note" | "advice";
   title: string;
   body: string;
   meta: string;
@@ -104,7 +104,7 @@ export interface Sticky {
 
 /** Everything to stick on one part of one stage of a case. */
 export function stickiesFor(d: Data, c: Case, stage: number, part: string): Sticky[] {
-  const out: Sticky[] = [];
+  const out: Sticky[] = firstTimeAdvice(d, c, stage, part);
   for (const l of lessonsFor(d, c))
     if (l.stage === stage && lessonPart(l) === part)
       out.push({ id: l.id, kind: "lesson", title: l.text, body: l.why, meta: `${l.id} · seen on ${l.src}${l.status === "Check before use" ? " · check before use" : ""}` });
@@ -125,6 +125,64 @@ export function stickiesFor(d: Data, c: Case, stage: number, part: string): Stic
   }
   return out;
 }
+
+/** Is anything about this case new to the team? */
+export function newness(d: Data, c: Case) {
+  const past = casesBefore(d, c);
+  return {
+    law: !past.some((p) => p.law === c.law),
+    admin: !past.some((p) => p.admin === c.admin),
+    doms: c.dom.filter((x) => !past.some((p) => p.dom.includes(x))),
+    ftype: !!c.ftype && !past.some((p) => p.ftype === c.ftype),
+  };
+}
+
+/**
+ * Where the team has no memory, say what to do first. Each item comes from what went wrong with
+ * other firms, admins and domiciles in the past, turned into a question to ask the new party up front.
+ */
+export function firstTimeAdvice(d: Data, c: Case, stage: number, part: string): Sticky[] {
+  const n = newness(d, c);
+  const out: Sticky[] = [];
+  const add = (key: string, title: string, body: string) => out.push({ id: `advice-${key}`, kind: "advice", title, body, meta: "General advice for a first time" });
+  if (n.law) {
+    if (stage === 1 && part === "law") add("law1", `Ask ${c.law} for their comments from a recent subscription review`, "There is no history with this firm. Their past comments are the fastest way to learn what they will ask for.");
+    if (stage === 2 && part === "Subscription agreement") add("law2", `Agree signature pages and section order with ${c.law} before building`, "These were the most common counsel comments from other firms (signature pages on 6 cases, section order on 5).");
+    if (stage === 3 && part === "Subscription agreement") add("law3", "Plan an extra review round", "With a new firm there are no known comments to fix up front, so expect at least two rounds.");
+    if (stage === 3 && part === "Investor questionnaire") add("law4", "Use the LPA's defined terms word for word", "Counsel at other firms rejected paraphrased help text.");
+  }
+  if (n.admin) {
+    if (stage === 2 && part === "AML checklist") add("adm1", `Ask ${c.admin} for their AML checklist and owner-document rules`, "Owner documents were chased on 14 past cases until the list was sent with the invite.");
+    if (stage === 4 && part === "Tax forms") add("adm2", `Confirm which tax forms ${c.admin} needs`, "W-8, W-9, CRS and FATCA rules differ by fund admin, and tax forms were often sent back on past cases.");
+    if (stage === 4 && part === "AML checklist") add("adm3", `Agree how ${c.admin} handles screening matches`, "A sanctions-list name match held one past closing for four days.");
+    if (stage === 5 && part === "Export file") add("adm4", `Ask ${c.admin} for a sample import file before exporting`, "Three fund admins rejected a first file: Northstar for a missing column, Meridian for investor type codes, Atlas for date format.");
+  }
+  for (const dom of n.doms) {
+    if (stage === 1 && part === "dom") add(`dom1-${dom}`, `Get the ${dom} AML and local form requirements at kickoff`, "First vehicles in a new domicile ran 3 to 6 days over quote.");
+    if (stage === 2 && part === "AML checklist") add(`dom2-${dom}`, `Add ${dom}'s owner-document rules to the checklist`, "Each domicile has its own owner register rules, for example the RBE extract in Luxembourg.");
+  }
+  if (n.ftype && stage === 2 && part === "Investor questionnaire")
+    add("ft1", `First ${c.ftype.toLowerCase()} fund: check which investor types it will attract`, "A new asset class can bring new investor types, which changes the questionnaire and the tax forms.");
+  return out;
+}
+
+/** Across every closed case: how often this part went wrong, and the most common problems with what fixed them. */
+export function baseRate(d: Data, stage: number, part: string) {
+  const closed = d.cases.filter((x) => x.stage === 6);
+  const hits = problemsAt(d, closed, stage, part);
+  const byTitle = new Map<string, { title: string; fix: string; n: number }>();
+  for (const h of hits)
+    for (const t of h.tickets) {
+      const e = byTitle.get(t.title) ?? { title: t.title, fix: t.fix, n: 0 };
+      e.n += 1;
+      if (!e.fix && t.fix) e.fix = t.fix;
+      byTitle.set(t.title, e);
+    }
+  return { hits: hits.length, of: closed.length, top: [...byTitle.values()].sort((a, b) => b.n - a.n).slice(0, 3) };
+}
+
+/** True when at least 3 past cases really are alike; otherwise the "similar" list is only the nearest few. */
+export const hasCloseMatches = (d: Data, c: Case) => d.cases.filter((x) => x.id !== c.id && x.stage === 6 && similarity(c, x) >= 3).length >= 3;
 
 /** Red flags where the team has no memory at all. */
 export function noMemoryFlags(d: Data, c: Case, stage: number, part: string): string[] {
