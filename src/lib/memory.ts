@@ -1,0 +1,237 @@
+/**
+ * The "memory" of the Memory Bank: pure functions that look at past cases
+ * and decide what to show on the case in front of you.
+ * No React here, so all of it is unit-tested in memory.test.ts.
+ */
+import type { Case, Data, Lesson, Note, Ticket } from "./types";
+import { PARTS, SCOPING_LESSON_PART, TYPE_STAGE, daysBetween, fmtDate, today } from "./stages";
+
+export const isActive = (d: Data, name: string) => d.staff[name] === "Active";
+export const activeStaff = (d: Data) => Object.keys(d.staff).filter((n) => isActive(d, n));
+export const ticketStage = (t: Ticket) => TYPE_STAGE[t.type] ?? t.stage ?? 1;
+export const ticketsOf = (d: Data, caseId: string) => d.tickets.filter((t) => t.case === caseId);
+export const getCase = (d: Data, id: string) => d.cases.find((c) => c.id === id);
+
+/** Who outside the team drives a stage: the law firm until counsel review, then the fund admin. */
+export const partyFor = (c: Pick<Case, "law" | "admin">, stage: number) => (stage >= 4 ? c.admin : c.law);
+
+/** Which part of the stage checklist a ticket belongs to. */
+export function partOf(t: Ticket): string {
+  if (t.part) return t.part;
+  if (ticketStage(t) > 1) return t.doc;
+  if (/first .*vehicle for|domicile/i.test(t.title)) return "dom";
+  if (/vehicle|quote|timeline/i.test(t.title)) return "veh";
+  return "time";
+}
+
+/** Tickets that record a fix done up front are good practice, not problems. */
+export const isProblem = (t: Ticket) => !/^(Pre-filled|Applied)/i.test(t.title);
+
+const casesBefore = (d: Data, c: Case) => d.cases.filter((x) => x.id !== c.id && x.opened <= c.opened);
+export const pastFundsOf = (d: Data, c: Case) => casesBefore(d, c).filter((x) => x.client === c.client);
+
+export function newDomiciles(d: Data, c: Case): string[] {
+  const past = pastFundsOf(d, c);
+  if (!past.length) return [];
+  const seen = new Set(past.flatMap((x) => x.dom));
+  return c.dom.filter((x) => !seen.has(x));
+}
+
+/** How alike two cases are: law firm counts most, then fund admin, client, shared domiciles, structure. */
+export function similarity(a: Case, b: Case): number {
+  return (
+    (a.law === b.law ? 3 : 0) +
+    (a.admin === b.admin ? 2 : 0) +
+    (a.client === b.client ? 2 : 0) +
+    a.dom.filter((x) => b.dom.includes(x)).length +
+    (a.struct === b.struct ? 1 : 0)
+  );
+}
+
+/** Closed cases most like this one (up to 10). Falls back to the 5 closest if few are really alike. */
+export function similarCases(d: Data, c: Case): Case[] {
+  const ranked = d.cases
+    .filter((x) => x.id !== c.id && x.stage === 6)
+    .map((x) => ({ x, s: similarity(c, x) }))
+    .sort((a, b) => b.s - a.s || b.x.opened.localeCompare(a.x.opened));
+  const good = ranked.filter((r) => r.s >= 3).slice(0, 10);
+  return (good.length >= 3 ? good : ranked.slice(0, 5)).map((r) => r.x);
+}
+
+/** At counsel review only cases with the same law firm count: that stage is about how the firm reviews. */
+export const similarForStage = (similar: Case[], c: Case, stage: number) => (stage === 3 ? similar.filter((x) => x.law === c.law) : similar);
+
+/** For one part of one stage: which similar cases had a problem there, and what the problems were. */
+export function problemsAt(d: Data, similar: Case[], stage: number, part: string) {
+  return similar
+    .map((x) => ({ case: x, tickets: ticketsOf(d, x.id).filter((t) => ticketStage(t) === stage && partOf(t) === part && isProblem(t)) }))
+    .filter((h) => h.tickets.length);
+}
+
+/** Lessons from the Memory Bank sheet that apply to this case. */
+export function lessonsFor(d: Data, c: Case): Lesson[] {
+  return d.lessons.filter((l) => {
+    if (l.status === "Replaced") return false;
+    if (l.law !== "Any" && l.law !== c.law) return false;
+    if (l.admin !== "Any" && l.admin !== c.admin) return false;
+    if (l.dom !== "Any" && !c.dom.includes(l.dom)) return false;
+    switch (l.extra) {
+      case "veh":
+        return c.veh >= 2;
+      case "newdom":
+        return newDomiciles(d, c).length > 0;
+      case "repeat":
+        return pastFundsOf(d, c).length > 0;
+      case "samefirm":
+        return casesBefore(d, c).some((x) => x.law === c.law);
+      default:
+        return true;
+    }
+  });
+}
+
+export const lessonPart = (l: Lesson) => (l.stage === 1 ? SCOPING_LESSON_PART[l.extra] ?? "side" : l.doc);
+
+/** A sticky note as the screen shows it, whatever it came from. */
+export interface Sticky {
+  id: string;
+  kind: "lesson" | "learned" | "note";
+  title: string;
+  body: string;
+  meta: string;
+}
+
+/** Everything to stick on one part of one stage of a case. */
+export function stickiesFor(d: Data, c: Case, stage: number, part: string): Sticky[] {
+  const out: Sticky[] = [];
+  for (const l of lessonsFor(d, c))
+    if (l.stage === stage && lessonPart(l) === part)
+      out.push({ id: l.id, kind: "lesson", title: l.text, body: l.why, meta: `${l.id} · seen on ${l.src}${l.status === "Check before use" ? " · check before use" : ""}` });
+  // fixes saved in the app as lessons, from cases with the same law firm (or fund admin, from stage 4)
+  for (const t of d.tickets) {
+    if (!t.lesson || t.status !== "Resolved" || t.case === c.id || ticketStage(t) !== stage || partOf(t) !== part) continue;
+    const tc = getCase(d, t.case);
+    if (tc && partyFor(tc, stage) === partyFor(c, stage))
+      out.push({ id: t.id, kind: "learned", title: t.title, body: `What worked: ${t.fix}`, meta: `Saved on ${t.case} by ${t.resolvedBy ?? t.to ?? t.by}, ${fmtDate(t.closed)}` });
+  }
+  for (const n of d.notes) {
+    if (n.stage !== stage || n.part !== part) continue;
+    if (n.case === c.id) out.push({ id: n.id, kind: "note", title: n.text, body: "", meta: `${n.by}, ${fmtDate(n.at)}${n.share ? " · shared with similar cases" : ""}` });
+    else if (n.share) {
+      const nc = getCase(d, n.case);
+      if (nc && partyFor(nc, stage) === partyFor(c, stage)) out.push({ id: n.id, kind: "learned", title: n.text, body: "", meta: `Note from ${n.case} by ${n.by}, ${fmtDate(n.at)}` });
+    }
+  }
+  return out;
+}
+
+/** Red flags where the team has no memory at all. */
+export function noMemoryFlags(d: Data, c: Case, stage: number, part: string): string[] {
+  const past = casesBefore(d, c);
+  const f: string[] = [];
+  if (stage === 1 && part === "dom") for (const x of c.dom) if (!past.some((p) => p.dom.includes(x))) f.push(`No memory: first ${x} vehicle on any case.`);
+  if (stage === 1 && part === "law" && !past.some((p) => p.law === c.law)) f.push(`No memory: first case with ${c.law}. Plan an extra review round.`);
+  if (stage === 3 && part === "Subscription agreement" && !past.some((p) => p.law === c.law)) f.push(`No memory: nobody has had ${c.law} review a form before.`);
+  if (((stage === 4 && part === "AML checklist") || stage === 5) && !past.some((p) => p.admin === c.admin))
+    f.push(`No memory: first case with ${c.admin}. Ask for their rules early.`);
+  return f;
+}
+
+/** Short list of what is new on this case compared with everything before it. */
+export function whatsNew(d: Data, c: Case): string[] {
+  const past = casesBefore(d, c);
+  const out: string[] = [];
+  if (!past.some((p) => p.law === c.law)) out.push(`First case with ${c.law}`);
+  if (!past.some((p) => p.admin === c.admin)) out.push(`First case with ${c.admin}`);
+  for (const x of c.dom) if (!past.some((p) => p.dom.includes(x))) out.push(`First ${x} vehicle on any case`);
+  for (const x of newDomiciles(d, c)) out.push(`First ${x} vehicle for ${c.client}`);
+  const pf = pastFundsOf(d, c);
+  if (pf.length) {
+    const most = Math.max(...pf.map((x) => x.veh));
+    if (c.veh > most) out.push(`More vehicles than ${c.client}'s last fund (${c.veh} vs ${most})`);
+  }
+  if (!isActive(d, c.owner)) out.push(`Owner ${c.owner} has left`);
+  return out;
+}
+
+/** Routing for a new case: most past cases with this law firm (x2) and fund admin, then fewest open cases. */
+export function routeCase(d: Data, c: Pick<Case, "law" | "admin">): { to: string; why: string } {
+  const ranked = activeStaff(d)
+    .map((n) => {
+      const mine = d.cases.filter((x) => x.owner === n);
+      return { n, law: mine.filter((x) => x.law === c.law).length, adm: mine.filter((x) => x.admin === c.admin).length, load: mine.filter((x) => x.stage < 6).length };
+    })
+    .sort((a, b) => b.law * 2 + b.adm - (a.law * 2 + a.adm) || a.load - b.load || a.n.localeCompare(b.n));
+  const r = ranked[0];
+  return {
+    to: r.n,
+    why: r.law + r.adm ? `${r.law} past case${r.law === 1 ? "" : "s"} with ${c.law}, ${r.adm} with ${c.admin}` : "nobody has worked with them yet; fewest open cases",
+  };
+}
+
+/** Routing for a new ticket: the case owner; if they have left, whoever fixed most problems with that party at that stage. */
+export function routeTicket(d: Data, c: Case, stage: number): { to: string; why: string } {
+  if (isActive(d, c.owner)) return { to: c.owner, why: "case owner" };
+  const party = partyFor(c, stage);
+  const count: Record<string, number> = {};
+  for (const t of d.tickets) {
+    const tc = getCase(d, t.case);
+    if (tc && ticketStage(t) === stage && partyFor(tc, stage) === party && isActive(d, t.by)) count[t.by] = (count[t.by] ?? 0) + 1;
+  }
+  const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
+  const to = top ? top[0] : activeStaff(d)[0];
+  return { to, why: `${c.owner} has left; ${to} has handled ${top ? top[1] : 0} ${party} tickets like this` };
+}
+
+const STOP = new Set("with from that this have their they were than when what which into each about after before investors investor case".split(" "));
+const words = (s: string) => new Set((s.toLowerCase().match(/[a-z0-9-]{4,}/g) ?? []).filter((w) => !STOP.has(w)));
+
+/** Past fixed tickets that look like the one being written. */
+export function similarTickets(d: Data, c: Case, stage: number, text: string, limit = 3): Ticket[] {
+  const w = words(text);
+  if (!w.size) return [];
+  return d.tickets
+    .filter((t) => t.case !== c.id && t.status === "Resolved" && t.fix && ticketStage(t) === stage)
+    .map((t) => {
+      let s = 0;
+      for (const x of words(t.title + " " + t.what)) if (w.has(x)) s += 2;
+      const tc = getCase(d, t.case);
+      if (tc && partyFor(tc, stage) === partyFor(c, stage)) s += 2;
+      return { t, s };
+    })
+    .filter((r) => r.s >= 4)
+    .sort((a, b) => b.s - a.s || b.t.opened.localeCompare(a.t.opened))
+    .slice(0, limit)
+    .map((r) => r.t);
+}
+
+export const lastActivity = (d: Data, t: Ticket) =>
+  [t.opened, t.updated ?? "", ...d.emails.filter((e) => e.ticket === t.id).map((e) => e.date)].filter(Boolean).sort().pop() ?? t.opened;
+export const quietDays = (d: Data, t: Ticket) => (t.status === "Open" ? daysBetween(lastActivity(d, t), today()) : 0);
+
+/** Next id in a series such as T-1128 -> T-1129. */
+export function nextId(ids: string[], prefix: string): string {
+  const n = Math.max(0, ...ids.map((x) => Number(x.replace(/\D/g, "")) || 0));
+  return prefix + (n + 1);
+}
+
+/** Context values for the checklist rows (client's past funds, how long similar cases took). */
+export function partContext(d: Data, c: Case, similar: Case[]) {
+  return {
+    pastFunds: pastFundsOf(d, c).map((x) => x.id),
+    similarDays: similar.slice(0, 5).map((x) => x.days ?? 0).filter(Boolean),
+  };
+}
+
+/** For each stage, the part that went wrong most often on similar cases. */
+export function hotspots(d: Data, c: Case) {
+  const sim = similarCases(d, c);
+  return [1, 2, 3, 4, 5].map((stage) => {
+    const s = similarForStage(sim, c, stage);
+    const rows = PARTS[stage].map((p) => ({ part: p, hits: problemsAt(d, s, stage, p.key).length }));
+    const top = rows.sort((a, b) => b.hits - a.hits)[0];
+    return { stage, label: top && top.hits ? top.part.label : null, hits: top?.hits ?? 0, of: s.length };
+  });
+}
+
+export type { Note };
