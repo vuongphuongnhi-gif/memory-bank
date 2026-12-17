@@ -4,6 +4,7 @@ import { PARTS, STAGES, STAGE_HINTS, fmtDate, today } from "../lib/stages";
 import { hasCloseMatches, isActive, lessonPart, lessonsFor, partContext, problemsAt, similarCases, similarForStage, stickiesFor, ticketStage, whatsNew } from "../lib/memory";
 import { PartRow } from "./PartRow";
 import { LooseEmails, StageTickets } from "./Tickets";
+import { CaseBrief } from "./CaseBrief";
 import type { Case } from "../lib/types";
 
 export function CaseView({ c }: { c: Case }) {
@@ -26,6 +27,7 @@ export function CaseView({ c }: { c: Case }) {
   const news = whatsNew(data, c);
   const weak = !hasCloseMatches(data, c);
   const closed = c.stage === 6;
+  const [briefOpen, setBriefOpen] = useState(false);
 
   const hits = parts.map((p) => problemsAt(data, simHere, stage, p.key).length);
   const maxHits = Math.max(0, ...hits);
@@ -42,11 +44,19 @@ export function CaseView({ c }: { c: Case }) {
   return (
     <div className="case-view">
       <header className="case-head">
-        <p className="sm mut">
-          {c.id} · {c.stage === 6 ? "Closed" : `Stage ${c.stage} of 5: ${STAGES[c.stage]}`}
+        <p className="prompt">
+          <span className="tri">▲</span>~/cases $ <b>open {c.id}</b>
         </p>
+        <div className="head-row">
+          <p className="sm mut">
+            {c.id} · {c.stage === 6 ? "Closed" : `Stage ${c.stage} of 5: ${STAGES[c.stage]}`}
+          </p>
+          <button className="brief-btn" onClick={() => setBriefOpen(true)}>
+            Case brief
+          </button>
+        </div>
         <h1>
-          {c.client} {c.fund}
+          {c.client} <em>{c.fund}</em>
         </h1>
         <div className="facts">
           <span>
@@ -77,23 +87,25 @@ export function CaseView({ c }: { c: Case }) {
           ) : null}
         </div>
         {news.length > 0 && (
-          <div className="news">
-            <b>New this time:</b> {news.join(" · ")}
+          <div className="box news">
+            <span className="label">New this time</span>
+            {news.join(" · ")}
           </div>
         )}
         <p className="sm similar">
+          <span className="livedot" aria-hidden="true" />
           <b>Similar past cases ({similar.length}):</b> {similar.map((x) => x.id).join(", ")}{" "}
           <span className="mut">· closed cases with the same law firm, fund admin, client, fund type or domicile</span>
         </p>
         {closed && (
-          <p className="closed-note sm">
-            <b>Closed case: read only.</b> This is the record of what went wrong and what fixed it. It feeds the sticky notes on new cases, so
+          <p className="box closed-note sm">
+            <span className="label">Closed case: read only</span> This is the record of what went wrong and what fixed it. It feeds the sticky notes on new cases, so
             tickets can only be opened on open cases.
           </p>
         )}
         {weak && !closed && (
-          <p className="weak sm">
-            <b>No close matches.</b> Nothing in the past is really like this case, so the counts below come from the nearest cases and are rough. Blue
+          <p className="box weak sm">
+            <span className="label">No close matches</span> Nothing in the past is really like this case, so the counts below come from the nearest cases and are rough. Blue
             notes say what to ask first, and each part shows what usually goes wrong across all past cases.
           </p>
         )}
@@ -194,6 +206,7 @@ export function CaseView({ c }: { c: Case }) {
       </section>
 
       <LooseEmails c={c} />
+      <CaseBrief c={c} open={briefOpen} onClose={() => setBriefOpen(false)} />
     </div>
   );
 }
