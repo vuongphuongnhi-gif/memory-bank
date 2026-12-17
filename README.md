@@ -17,9 +17,10 @@ of people who have left, so each new case starts from zero, and nobody can see w
 
 ## How it works
 
-1. **Open or create a case.** Enter the client, law firm, fund admin, domicile, vehicles and first close.
+1. **Open or create a case.** Enter the client, fund type (private equity, venture capital, private credit, real estate, infrastructure),
+   fund series and number (pre-filled with the client's next fund, e.g. Fund IV), law firm, fund admin, domicile, vehicles and first close.
    The app picks an owner (whoever has worked most with that law firm and fund admin) and lists what is new this time,
-   such as a first Luxembourg vehicle for this client.
+   such as a first Luxembourg vehicle or a first private credit fund for this client.
 2. **Work through the stages:** Scoping → Build documents → Counsel review → Investor submissions → Fund admin export.
    Each stage is a checklist of the parts of the case for that stage. Ticks are saved.
 3. **Each part shows its history:** "Went wrong on 5 of 10 similar cases", with the cases and what fixed them.
@@ -35,10 +36,18 @@ of people who have left, so each new case starts from zero, and nobody can see w
 
 ### What counts as "similar"
 
-A closed case scores points for sharing the law firm (3), fund admin (2), client (2), each domicile (1) and structure (1).
+A closed case scores points for sharing the law firm (3), fund admin (2), client (2), fund type (1), each domicile (1) and structure (1).
 The ten best matches with a score of 3 or more are used. At counsel review only cases with the **same law firm** count,
 because that stage is about how that firm reviews. If there are none, the app says there is no memory yet rather than
 borrowing another firm's comments.
+
+Fund type is a light signal on purpose: the law firm shapes the documents far more than the asset class does.
+
+### Vehicles
+
+A vehicle is one legal entity that investors sign into. One fund raise often has several: for example a Cayman
+main fund, a Luxembourg parallel fund for European investors and a feeder for US tax-exempt investors. Each vehicle
+needs its own subscription documents, signature pages and AML checks, so more vehicles means more work.
 
 ### Design principles
 
