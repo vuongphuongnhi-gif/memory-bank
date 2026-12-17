@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useStore } from "../lib/store";
 import { today } from "../lib/stages";
-import { nextId, noMemoryFlags, problemsAt, stickiesFor } from "../lib/memory";
+import { baseRate, nextId, noMemoryFlags, problemsAt, stickiesFor } from "../lib/memory";
 import type { Case } from "../lib/types";
 import type { Part, PartContext } from "../lib/stages";
 
@@ -12,10 +12,12 @@ interface Props {
   ctx: PartContext;
   similar: Case[];
   mostCommon: boolean;
+  weak: boolean; // the similar cases are not close matches
+  readOnly: boolean; // closed cases are a record, not a to-do list
 }
 
 /** One part of the case at one stage: tick it off, see how often it went wrong before, read and add sticky notes. */
-export function PartRow({ c, stage, part, ctx, similar, mostCommon }: Props) {
+export function PartRow({ c, stage, part, ctx, similar, mostCommon, weak, readOnly }: Props) {
   const { data, me, setCheck, saveNote, deleteNote } = useStore();
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
@@ -26,6 +28,8 @@ export function PartRow({ c, stage, part, ctx, similar, mostCommon }: Props) {
   const ratio = similar.length ? hits.length / similar.length : 0;
   const flags = noMemoryFlags(data, c, stage, part.key);
   const stickies = stickiesFor(data, c, stage, part.key);
+  const thin = weak || !similar.length || flags.length > 0;
+  const base = thin ? baseRate(data, stage, part.key) : null;
   const id = `chk-${c.id}-${stage}-${part.key}`.replace(/\W/g, "");
 
   const addNote = () => {
@@ -36,9 +40,9 @@ export function PartRow({ c, stage, part, ctx, similar, mostCommon }: Props) {
   };
 
   return (
-    <div className={"part" + (done ? " done" : "")}>
+    <div className={"part" + (done && !readOnly ? " done" : "")}>
       <div className="part-left">
-        <input type="checkbox" id={id} checked={done} onChange={(e) => setCheck(c.id, key, e.target.checked)} />
+        <input type="checkbox" id={id} checked={readOnly || done} disabled={readOnly} onChange={(e) => setCheck(c.id, key, e.target.checked)} />
         <label htmlFor={id}>
           <b>{part.label}</b>
         </label>
@@ -59,6 +63,21 @@ export function PartRow({ c, stage, part, ctx, similar, mostCommon }: Props) {
             </span>
             {mostCommon && <span className="chip warn">most common</span>}
           </div>
+        )}
+        {base && base.hits > 0 && (
+          <details className="past base">
+            <summary>
+              Across all {base.of} past cases: went wrong on {base.hits}
+            </summary>
+            <ul>
+              {base.top.map((t) => (
+                <li key={t.title}>
+                  {t.title} {t.n > 1 && <span className="mut">({t.n} cases)</span>}
+                  {t.fix && <div className="mut">What worked: {t.fix}</div>}
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         {hits.length > 0 && (
           <details className="past">
@@ -84,7 +103,8 @@ export function PartRow({ c, stage, part, ctx, similar, mostCommon }: Props) {
         ))}
         {stickies.map((s) => (
           <div className={"sticky " + s.kind} key={s.id}>
-            {s.kind === "learned" && <span className="tag">New</span>}
+            {s.kind === "learned" && <span className="tag">From a case</span>}
+            {s.kind === "advice" && <span className="tag">No memory: start here</span>}
             <b>{s.title}</b>
             {s.body && <span>{s.body}</span>}
             <span className="meta">
@@ -98,7 +118,7 @@ export function PartRow({ c, stage, part, ctx, similar, mostCommon }: Props) {
           </div>
         ))}
         {!flags.length && !stickies.length && <div className="none">{similar.length ? "No past problems here." : "No past cases to learn from yet."}</div>}
-        {adding ? (
+        {readOnly ? null : adding ? (
           <div className="note-form">
             <label className="sr" htmlFor={id + "-note"}>
               Note on {part.label}

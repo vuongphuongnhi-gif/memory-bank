@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../lib/store";
 import { PARTS, STAGES, STAGE_HINTS, fmtDate, today } from "../lib/stages";
-import { isActive, lessonPart, lessonsFor, partContext, problemsAt, similarCases, similarForStage, stickiesFor, ticketStage, whatsNew } from "../lib/memory";
+import { hasCloseMatches, isActive, lessonPart, lessonsFor, partContext, problemsAt, similarCases, similarForStage, stickiesFor, ticketStage, whatsNew } from "../lib/memory";
 import { PartRow } from "./PartRow";
 import { LooseEmails, StageTickets } from "./Tickets";
 import type { Case } from "../lib/types";
@@ -24,6 +24,8 @@ export function CaseView({ c }: { c: Case }) {
   const parts = PARTS[stage];
   const checks = data.checks[c.id] ?? {};
   const news = whatsNew(data, c);
+  const weak = !hasCloseMatches(data, c);
+  const closed = c.stage === 6;
 
   const hits = parts.map((p) => problemsAt(data, simHere, stage, p.key).length);
   const maxHits = Math.max(0, ...hits);
@@ -83,6 +85,18 @@ export function CaseView({ c }: { c: Case }) {
           <b>Similar past cases ({similar.length}):</b> {similar.map((x) => x.id).join(", ")}{" "}
           <span className="mut">· closed cases with the same law firm, fund admin, client, fund type or domicile</span>
         </p>
+        {closed && (
+          <p className="closed-note sm">
+            <b>Closed case: read only.</b> This is the record of what went wrong and what fixed it. It feeds the sticky notes on new cases, so
+            tickets can only be opened on open cases.
+          </p>
+        )}
+        {weak && !closed && (
+          <p className="weak sm">
+            <b>No close matches.</b> Nothing in the past is really like this case, so the counts below come from the nearest cases and are rough. Blue
+            notes say what to ask first, and each part shows what usually goes wrong across all past cases.
+          </p>
+        )}
       </header>
 
       <nav className="steps" aria-label="Stages" ref={stepsRef}>
@@ -109,7 +123,7 @@ export function CaseView({ c }: { c: Case }) {
         <div className="stage-head">
           <div>
             <h2 id="stage-title">
-              {stage}. {STAGES[stage]}: check each part of your case
+              {stage}. {STAGES[stage]}: {closed ? "what happened on each part" : "check each part of your case"}
             </h2>
             <p className="sm mut">{STAGE_HINTS[stage]}</p>
             {stage === 3 && (
@@ -130,18 +144,18 @@ export function CaseView({ c }: { c: Case }) {
               </p>
             )}
           </div>
-          <div className="progress" aria-label={`${checkedHere} of ${parts.length} checked`}>
+          {!closed && <div className="progress" aria-label={`${checkedHere} of ${parts.length} checked`}>
             <span className="sm">
               {checkedHere} of {parts.length} checked
             </span>
             <span className="bar">
               <i style={{ width: `${(checkedHere / parts.length) * 100}%` }} />
             </span>
-          </div>
+          </div>}
         </div>
 
         {parts.map((p, i) => (
-          <PartRow key={`${c.id}-${stage}-${p.key}`} c={c} stage={stage} part={p} ctx={ctx} similar={simHere} mostCommon={maxHits > 0 && hits[i] === maxHits} />
+          <PartRow key={`${c.id}-${stage}-${p.key}`} c={c} stage={stage} part={p} ctx={ctx} similar={simHere} mostCommon={maxHits > 0 && hits[i] === maxHits} weak={weak} readOnly={closed} />
         ))}
         {otherLessons.length > 0 && (
           <div className="part">
@@ -163,7 +177,7 @@ export function CaseView({ c }: { c: Case }) {
           </div>
         )}
 
-        <StageTickets c={c} stage={stage} parts={parts} />
+        <StageTickets c={c} stage={stage} parts={parts} readOnly={closed} />
 
         <div className="stage-nav">
           {stage > 1 ? <button onClick={() => setStage(stage - 1)}>← {STAGES[stage - 1]}</button> : <span />}

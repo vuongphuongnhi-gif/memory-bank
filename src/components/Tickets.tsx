@@ -91,7 +91,7 @@ function Resolve({ t, onDone }: { t: Ticket; onDone: () => void }) {
   );
 }
 
-function TicketCard({ c, t, parts }: { c: Case; t: Ticket; parts: Part[] }) {
+function TicketCard({ c, t, parts, readOnly }: { c: Case; t: Ticket; parts: Part[]; readOnly: boolean }) {
   const { data, updateTicket } = useStore();
   const [mode, setMode] = useState<"" | "fix" | "email">("");
   const emails = data.emails.filter((e) => e.ticket === t.id).sort((a, b) => a.date.localeCompare(b.date));
@@ -126,7 +126,7 @@ function TicketCard({ c, t, parts }: { c: Case; t: Ticket; parts: Part[] }) {
           ))}
         </details>
       )}
-      {open && mode === "" && (
+      {open && !readOnly && mode === "" && (
         <div className="row">
           <button className="pri" onClick={() => setMode("fix")}>
             Mark fixed
@@ -247,7 +247,7 @@ function NewTicket({ c, stage, parts, onDone }: { c: Case; stage: number; parts:
 }
 
 /** The tickets on this case at this stage, with a form to open a new one. */
-export function StageTickets({ c, stage, parts }: { c: Case; stage: number; parts: Part[] }) {
+export function StageTickets({ c, stage, parts, readOnly }: { c: Case; stage: number; parts: Part[]; readOnly: boolean }) {
   const { data } = useStore();
   const [adding, setAdding] = useState(false);
   const T = data.tickets
@@ -256,8 +256,10 @@ export function StageTickets({ c, stage, parts }: { c: Case; stage: number; part
   return (
     <section className="stage-tickets">
       <div className="section-head">
-        <h3>Problems on this case at this stage ({T.length})</h3>
-        {!adding && (
+        <h3>
+          {readOnly ? "What went wrong at this stage" : "Problems on this case at this stage"} ({T.length})
+        </h3>
+        {!adding && !readOnly && (
           <button className="pri" onClick={() => setAdding(true)}>
             + New ticket
           </button>
@@ -265,9 +267,9 @@ export function StageTickets({ c, stage, parts }: { c: Case; stage: number; part
       </div>
       {adding && <NewTicket c={c} stage={stage} parts={parts} onDone={() => setAdding(false)} />}
       {T.map((t) => (
-        <TicketCard key={t.id} c={c} t={t} parts={parts} />
+        <TicketCard key={t.id} c={c} t={t} parts={parts} readOnly={readOnly} />
       ))}
-      {!T.length && !adding && <p className="sm mut">None so far.</p>}
+      {!T.length && !adding && <p className="sm mut">{readOnly ? "Nothing went wrong at this stage." : "None so far."}</p>}
     </section>
   );
 }
