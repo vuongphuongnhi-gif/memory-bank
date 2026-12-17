@@ -27,12 +27,29 @@ of people who have left, so each new case starts from zero, and nobody can see w
    The part that goes wrong most often is flagged.
 4. **Sticky notes sit on the part they are about:**
    - yellow: lessons from the team's Memory Bank sheet
-   - green "New": fixes saved on other cases with the same law firm (or fund admin, from stage 4)
-   - pink: notes written on this case
+   - green "Sara's fix": fixes saved on other cases with the same law firm (or fund admin, from stage 4), named after who fixed it
+   - pink "Linh's tip": a tip someone wrote on a part, named after them (a tip is something worth knowing; a ticket is something that went wrong)
+   - blue "No memory: start here": what to ask first when the law firm, fund admin, domicile or fund type is new
 5. **Problems become tickets at the stage they happen,** with their emails inside. A new ticket shows who it goes to
    and the same problem from past cases. When it is fixed, the owner writes one line on what worked and ticks
    "save as a lesson". From then on it appears as a sticky note on every similar case.
-6. **"Done: move to the next stage"** moves the case forward.
+6. **"Done: move to the next stage"** moves the case forward. When the last stage is done the case closes.
+7. **Closed cases are read only.** They are the record that feeds the sticky notes on new cases, so tickets can only be
+   opened, fixed or emailed on open cases.
+
+8. **Every note links to its source cases**, and anyone can click "Still true? Confirm" to record that a lesson still holds.
+9. **Case brief:** one page per case with what is new, how similar cases went, and per stage the part that most often
+   goes wrong and the notes to act on. Copy it as text or print it to PDF.
+
+### A completely new case
+
+When nothing in the past is really alike (fewer than 3 closed cases score 3 or more), the app says so and the counts
+are marked as rough. It then falls back to two things that still help:
+
+- **First-time advice** on the part where the team has no memory, turned from what went wrong with other firms,
+  admins and domiciles into a question to ask up front (for a new fund admin: "Ask for a sample import file before
+  exporting", because three admins rejected a first file).
+- **What usually goes wrong across all past cases** at that part, with what fixed it.
 
 ### What counts as "similar"
 
@@ -48,6 +65,19 @@ Fund type is a light signal on purpose: the law firm shapes the documents far mo
 A vehicle is one legal entity that investors sign into. One fund raise often has several: for example a Cayman
 main fund, a Luxembourg parallel fund for European investors and a feeder for US tax-exempt investors. Each vehicle
 needs its own subscription documents, signature pages and AML checks, so more vehicles means more work.
+
+### Lessons borrowed from AI legal document review
+
+[Harvey's guide to AI document review](https://www.harvey.ai/blog/ai-legal-document-review) argues that speed is not
+enough: results must be consistent and easy to defend. The app follows the same rules:
+
+- **Source-backed:** every count and sticky note names and links the cases it came from, so anyone can check it.
+- **Standardised workflow:** every case runs through the same five stages and the same parts, so nothing depends on
+  who is asking.
+- **Structured output:** the case brief turns the memory into a deliverable you can send.
+- **Automate the clearly defined, keep people on judgement:** matching, counting and routing are automatic;
+  deciding what worked, what counts as a lesson and whether it is still true stays with people.
+- **Incomplete records lower accuracy:** emails not on a ticket and weak matches are shown, not hidden.
 
 ### Design principles
 
@@ -70,15 +100,20 @@ npm run build    # production build in dist/
 
 ```
 src/
-  data/seed.json          sample data: 32 cases, 128 tickets, 205 emails, 32 lessons
+  data/seed.json          sample data: 32 cases, 165 tickets, 224 emails, 32 lessons
   lib/types.ts            data model (Case, Ticket, Email, Lesson, Note)
   lib/stages.ts           the five stages and the parts checked at each one
   lib/memory.ts           the memory: similar cases, pain points, lessons, routing (pure functions)
   lib/memory.test.ts      tests for lib/memory.ts
-  lib/store.tsx           app state, saved in the browser
+  lib/store.tsx           app state, saved in the browser (store.test.ts checks saved data is merged safely)
   components/             CaseList, CaseView, PartRow, Tickets, NewCase
 .github/workflows/        runs the tests, builds and deploys to GitHub Pages on every push to main
 ```
+
+## Tickets in one sentence
+
+A ticket is a written note that something went wrong on a case: it has an owner until it is fixed, keeps its emails
+together, and when fixed its one line of "what worked" becomes a sticky note on the next similar case.
 
 ## Data and storage
 
