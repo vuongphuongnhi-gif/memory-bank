@@ -4,7 +4,7 @@
  * No React here, so all of it is unit-tested in memory.test.ts.
  */
 import type { Case, Data, Lesson, Note, Ticket } from "./types";
-import { PARTS, SCOPING_LESSON_PART, TYPE_STAGE, daysBetween, fmtDate, today } from "./stages";
+import { FUND_NUMBERS, PARTS, SCOPING_LESSON_PART, TYPE_STAGE, daysBetween, fmtDate, splitFundName, today } from "./stages";
 
 export const isActive = (d: Data, name: string) => d.staff[name] === "Active";
 export const activeStaff = (d: Data) => Object.keys(d.staff).filter((n) => isActive(d, n));
@@ -37,12 +37,13 @@ export function newDomiciles(d: Data, c: Case): string[] {
   return c.dom.filter((x) => !seen.has(x));
 }
 
-/** How alike two cases are: law firm counts most, then fund admin, client, shared domiciles, structure. */
+/** How alike two cases are: law firm counts most, then fund admin, client, then fund type, shared domiciles and structure. */
 export function similarity(a: Case, b: Case): number {
   return (
     (a.law === b.law ? 3 : 0) +
     (a.admin === b.admin ? 2 : 0) +
     (a.client === b.client ? 2 : 0) +
+    (a.ftype && a.ftype === b.ftype ? 1 : 0) +
     a.dom.filter((x) => b.dom.includes(x)).length +
     (a.struct === b.struct ? 1 : 0)
   );
@@ -146,6 +147,8 @@ export function whatsNew(d: Data, c: Case): string[] {
   for (const x of c.dom) if (!past.some((p) => p.dom.includes(x))) out.push(`First ${x} vehicle on any case`);
   for (const x of newDomiciles(d, c)) out.push(`First ${x} vehicle for ${c.client}`);
   const pf = pastFundsOf(d, c);
+  if (c.ftype && !past.some((p) => p.ftype === c.ftype)) out.push(`First ${c.ftype.toLowerCase()} fund on any case`);
+  else if (c.ftype && pf.length && !pf.some((p) => p.ftype === c.ftype)) out.push(`First ${c.ftype.toLowerCase()} fund for ${c.client}`);
   if (pf.length) {
     const most = Math.max(...pf.map((x) => x.veh));
     if (c.veh > most) out.push(`More vehicles than ${c.client}'s last fund (${c.veh} vs ${most})`);
@@ -232,6 +235,22 @@ export function hotspots(d: Data, c: Case) {
     const top = rows.sort((a, b) => b.hits - a.hits)[0];
     return { stage, label: top && top.hits ? top.part.label : null, hits: top?.hits ?? 0, of: s.length };
   });
+}
+
+/** For a client's next fund in a series, the number after the highest one used so far (Fund III -> IV). */
+export function nextFundNumber(d: Data, client: string, series: string): string {
+  const used = d.cases
+    .filter((c) => c.client === client)
+    .map((c) => splitFundName(c.fund))
+    .filter((f) => f.series.toLowerCase() === series.trim().toLowerCase() && f.number)
+    .map((f) => FUND_NUMBERS.indexOf(f.number));
+  return used.length ? FUND_NUMBERS[Math.min(Math.max(...used) + 1, FUND_NUMBERS.length - 1)] : "I";
+}
+
+/** The fund series and type this client used most recently, to pre-fill a new case. */
+export function clientDefaults(d: Data, client: string): { series: string; ftype: string } | null {
+  const last = d.cases.filter((c) => c.client === client).sort((a, b) => b.opened.localeCompare(a.opened))[0];
+  return last ? { series: splitFundName(last.fund).series, ftype: last.ftype } : null;
 }
 
 export type { Note };

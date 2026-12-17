@@ -101,3 +101,14 @@ export function daysBetween(a: string, b: string): number {
   return Math.round((parse(b).getTime() - parse(a).getTime()) / 864e5);
 }
 export const firstName = (n: string) => n.split(" ")[0];
+
+export const FUND_TYPES = ["Private equity", "Venture capital", "Private credit", "Real estate", "Infrastructure"];
+export const FUND_NUMBERS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+
+/** "Real Estate Fund III" -> { series: "Real Estate Fund", number: "III" }; "Europe Fund" -> { series: "Europe Fund", number: "" }. */
+export function splitFundName(name: string): { series: string; number: string } {
+  const m = name.trim().match(/^(.*?)\s+([IVX]+)$/);
+  return m && FUND_NUMBERS.includes(m[2]) ? { series: m[1], number: m[2] } : { series: name.trim(), number: "" };
+}
+
+export const fundName = (series: string, number: string) => [series.trim() || "Fund", number].filter(Boolean).join(" ");

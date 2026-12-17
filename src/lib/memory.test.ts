@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import seed from "../data/seed.json";
 import type { Case, Data } from "./types";
+import { fundName, splitFundName } from "./stages";
 import {
+  clientDefaults,
   getCase,
   hotspots,
   lessonsFor,
+  nextFundNumber,
   nextId,
   noMemoryFlags,
   partOf,
@@ -13,6 +16,7 @@ import {
   routeTicket,
   similarCases,
   similarForStage,
+  similarity,
   similarTickets,
   stickiesFor,
   whatsNew,
@@ -153,5 +157,35 @@ describe("helpers", () => {
   it("makes the next id in a series", () => {
     expect(nextId(["T-1001", "T-1128", "T-900"], "T-")).toBe("T-1129");
     expect(nextId([], "N-")).toBe("N-1");
+  });
+});
+
+describe("fund type and fund names", () => {
+  it("counts the same fund type towards similarity", () => {
+    const d = data();
+    const c = getCase(d, "C-131")!;
+    expect(similarity(c, { ...c, id: "Y" })).toBe(similarity(c, { ...c, id: "Y", ftype: "Real estate" }) + 1);
+  });
+
+  it("flags a fund type the client has not done before", () => {
+    const d = data();
+    const c = { ...getCase(d, "C-131")!, id: "X", opened: "2026-12-20", ftype: "Private credit" };
+    expect(whatsNew(d, c)).toContain("First private credit fund for Harborview Capital");
+  });
+
+  it("splits and builds fund names", () => {
+    expect(splitFundName("Real Estate Fund III")).toEqual({ series: "Real Estate Fund", number: "III" });
+    expect(splitFundName("Europe Fund")).toEqual({ series: "Europe Fund", number: "" });
+    expect(fundName("Credit", "III")).toBe("Credit III");
+    expect(fundName("", "")).toBe("Fund");
+  });
+
+  it("suggests the next fund number for a returning client", () => {
+    const d = data();
+    expect(nextFundNumber(d, "Harborview Capital", "Fund")).toBe("IV");
+    expect(nextFundNumber(d, "Juniper Ridge", "Real Estate Fund")).toBe("IV");
+    expect(nextFundNumber(d, "Saltmarsh Capital", "Credit")).toBe("III");
+    expect(nextFundNumber(d, "Brand New Client", "Fund")).toBe("I");
+    expect(clientDefaults(d, "Saltmarsh Capital")).toEqual({ series: "Credit", ftype: "Private credit" });
   });
 });
