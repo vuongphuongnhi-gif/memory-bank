@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../lib/store";
-import { FUND_NUMBERS, FUND_TYPES, fundName, splitFundName, today } from "../lib/stages";
+import { FUND_NUMBERS, FUND_TYPES, fmtDate, fundName, splitFundName, today } from "../lib/stages";
 import { clientDefaults, hotspots, nextFundNumber, nextId, routeCase, whatsNew } from "../lib/memory";
 import type { Case } from "../lib/types";
 
-const BLANK = { client: "", series: "Fund", number: "I", ftype: "", law: "", tpl: "", admin: "", dom: [] as string[], veh: 1, inv: 50, close: "" };
+const BLANK = { client: "", series: "Fund", number: "I", ftype: "", law: "", tpl: "", admin: "", dom: [] as string[], veh: 1, inv: "", close: "" };
+
+/** Marks a required field; screen readers get "required" from the field itself. */
+const Req = () => (
+  <span className="req" aria-hidden="true">
+    {" "}*
+  </span>
+);
 
 /** Dialog for a new case. Shows who it will go to and what to watch for before it is saved. */
 export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (id: string) => void }) {
@@ -12,6 +19,8 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
   const ref = useRef<HTMLDialogElement>(null);
   const [f, setF] = useState(BLANK);
   const [err, setErr] = useState("");
+  const [otherDom, setOtherDom] = useState("");
+  const [extraDoms, setExtraDoms] = useState<string[]>([]);
 
   useEffect(() => {
     const d = ref.current;
@@ -19,6 +28,8 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
     if (open && !d.open) {
       setF(BLANK);
       setErr("");
+      setOtherDom("");
+      setExtraDoms([]);
       d.showModal();
     }
     if (!open && d.open) d.close();
@@ -26,7 +37,15 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
 
   const uniq = (k: "client" | "law" | "admin" | "tpl") => [...new Set(data.cases.map((c) => c[k]).filter(Boolean))].sort();
   const seriesList = [...new Set(data.cases.map((c) => splitFundName(c.fund).series))].sort();
-  const doms = [...new Set(data.cases.flatMap((c) => c.dom))].sort();
+  const doms = [...new Set([...data.cases.flatMap((c) => c.dom), ...extraDoms])].sort();
+  const addDom = () => {
+    const v = otherDom.trim().replace(/\s+/g, " ");
+    if (!v) return;
+    const known = doms.find((d) => d.toLowerCase() === v.toLowerCase()) ?? v;
+    if (!doms.includes(known)) setExtraDoms((x) => [...x, known]);
+    setF((x) => (x.dom.includes(known) ? x : { ...x, dom: [...x.dom, known] }));
+    setOtherDom("");
+  };
   const set = (k: keyof typeof BLANK, v: string | number | string[]) => setF((x) => ({ ...x, [k]: v }));
 
   // A known client: pre-fill the fund series, the next fund number and the fund type from their last fund.
@@ -49,7 +68,7 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
     dom: f.dom,
     struct: f.veh > 1 ? "Parallel" : "Standalone",
     veh: f.veh,
-    inv: f.inv,
+    inv: f.inv ? Number(f.inv) : null,
     owner: "",
     opened: today(),
     close: f.close,
@@ -72,6 +91,9 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
     <dialog ref={ref} onClose={onClose} aria-labelledby="nc-title">
       <form className="new-case" onSubmit={create}>
         <h2 id="nc-title">New case</h2>
+        <p className="sm mut" style={{ margin: 0 }}>
+          Fields marked <span className="req">*</span> are needed.
+        </p>
         <datalist id="dl-client">{uniq("client").map((v) => <option key={v} value={v} />)}</datalist>
         <datalist id="dl-series">{seriesList.map((v) => <option key={v} value={v} />)}</datalist>
         <datalist id="dl-law">{uniq("law").map((v) => <option key={v} value={v} />)}</datalist>
@@ -79,11 +101,17 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
         <datalist id="dl-tpl">{uniq("tpl").map((v) => <option key={v} value={v} />)}</datalist>
         <div className="two">
           <label>
-            Client
+            <span>
+              Client
+              <Req />
+            </span>
             <input list="dl-client" maxLength={120} value={f.client} onChange={(e) => setClient(e.target.value)} required />
           </label>
           <label>
-            Fund type
+            <span>
+              Fund type
+              <Req />
+            </span>
             <select value={f.ftype} onChange={(e) => set("ftype", e.target.value)} required>
               <option value="">Choose a type</option>
               {FUND_TYPES.map((t) => (
@@ -111,7 +139,10 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
         </p>
         <div className="two">
           <label>
-            Law firm
+            <span>
+              Law firm
+              <Req />
+            </span>
             <input list="dl-law" maxLength={120} value={f.law} onChange={(e) => set("law", e.target.value)} required />
           </label>
           <label>
@@ -119,11 +150,18 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
             <input list="dl-tpl" maxLength={120} value={f.tpl} onChange={(e) => set("tpl", e.target.value)} placeholder="optional" />
           </label>
           <label>
-            Fund admin
+            <span>
+              Fund admin
+              <Req />
+            </span>
             <input list="dl-admin" maxLength={120} value={f.admin} onChange={(e) => set("admin", e.target.value)} required />
           </label>
           <label>
-            Target first close
+            <span>
+              Target first close
+              <Req />
+              {f.close && <span className="date-echo"> {fmtDate(f.close)}</span>}
+            </span>
             <input type="date" value={f.close} onChange={(e) => set("close", e.target.value)} required />
           </label>
           <label>
@@ -132,11 +170,14 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
           </label>
           <label>
             Investors (approx.)
-            <input type="number" min={1} value={f.inv} onChange={(e) => set("inv", Math.max(1, Number(e.target.value) || 1))} />
+            <input type="number" min={1} value={f.inv} onChange={(e) => set("inv", e.target.value === "" ? "" : String(Math.max(1, Math.round(Number(e.target.value)) || 1)))} placeholder="Leave blank if not known" />
           </label>
         </div>
         <fieldset>
-          <legend className="sm">Domicile</legend>
+          <legend>
+            Domicile
+            <Req />
+          </legend>
           <div className="checks">
             {doms.map((d) => (
               <label key={d} className="tick">
@@ -144,13 +185,37 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
               </label>
             ))}
           </div>
+          <div className="other-dom">
+            <label>
+              Other domicile
+              <input
+                maxLength={60}
+                value={otherDom}
+                onChange={(e) => setOtherDom(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addDom();
+                  }
+                }}
+                placeholder="e.g. Ireland"
+              />
+            </label>
+            <button type="button" onClick={addDom} disabled={!otherDom.trim()}>
+              Add
+            </button>
+          </div>
         </fieldset>
 
         <div className="route">
           {route && preview ? (
             <>
               Goes to <b>{route.to}</b> <span className="mut">({route.why})</span>
-              {whatsNew(data, preview).length > 0 && <p className="hot sm">New this time: {whatsNew(data, preview).join(" · ")}</p>}
+              {whatsNew(data, preview).length > 0 && (
+                <p className="sm">
+                  <b className="amber">New this time:</b> {whatsNew(data, preview).join(" · ")}
+                </p>
+              )}
               <p className="sm">
                 <b>Watch out for</b>
               </p>

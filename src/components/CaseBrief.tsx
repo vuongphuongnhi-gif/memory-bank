@@ -39,7 +39,7 @@ export function CaseBrief({ c, open, onClose }: { c: Case; open: boolean; onClos
     `CASE BRIEF: ${c.id} ${c.client} ${c.fund}`,
     `${c.ftype} · ${c.law} · ${c.admin} · ${c.dom.join(", ")} · ${c.veh} vehicle(s) · first close ${fmtDate(c.close)} · owner ${c.owner}`,
     "",
-    `New this time: ${whatsNew(data, c).join("; ") || "nothing new"}`,
+    `${c.stage === 6 ? "What was new" : "New this time"}: ${whatsNew(data, c, { closed: c.stage === 6 }).join("; ") || "nothing new"}`,
     `Similar past cases: ${sim.map((x) => x.id).join(", ")}${avg("days") ? ` (on average ${avg("days")} working days, ${avg("rounds")} review rounds, ${avg("nigo")} NIGO returns)` : ""}`,
     "",
     ...stages.flatMap((st) => [
@@ -79,7 +79,7 @@ export function CaseBrief({ c, open, onClose }: { c: Case; open: boolean; onClos
           {c.ftype} · {c.law} · {c.admin} · {c.dom.join(", ")} · {c.veh} vehicle{c.veh > 1 ? "s" : ""} · first close {fmtDate(c.close)} · owner {c.owner}
         </p>
         <p className="sm">
-          <b>New this time:</b> {whatsNew(data, c).join(" · ") || "nothing new"}
+          <b>{c.stage === 6 ? "What was new:" : "New this time:"}</b> {whatsNew(data, c, { closed: c.stage === 6 }).join(" · ") || "nothing new"}
         </p>
         <p className="sm">
           <b>Similar past cases:</b> {sim.map((x) => x.id).join(", ")}

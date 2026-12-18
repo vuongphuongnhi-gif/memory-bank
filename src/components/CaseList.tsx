@@ -21,15 +21,15 @@ export function CaseList({ current, onPick }: { current: string; onPick: (id: st
       <li key={c.id}>
         <button className="case-item" aria-current={c.id === current ? "page" : undefined} onClick={() => onPick(c.id)}>
           <span>
-            <b>{c.id}</b> {c.client}
+            <b className="cid">{c.id}</b> {c.client}
           </span>
           <span className="sm mut">
             {firstName(c.owner)}
-            {isActive(data, c.owner) ? "" : " (left)"} · {STAGES[c.stage]}
+            {isActive(data, c.owner) ? "" : " (has left)"} · {STAGES[c.stage]}
             {open.length > 0 && (
               <>
                 <span className={"dot" + (stale ? " hot" : "")} aria-hidden="true" />
-                <span className="sr">, {open.length} open ticket{open.length > 1 ? "s" : ""}</span>
+                <span className="sr">, {open.length} open problem{open.length > 1 ? "s" : ""}{stale ? ", quiet for a week or more" : ""}</span>
               </>
             )}
           </span>
@@ -38,19 +38,32 @@ export function CaseList({ current, onPick }: { current: string; onPick: (id: st
     );
   };
 
+  const none = !!q.trim() && !all.length;
+
   return (
     <nav className="case-list" aria-label="Cases">
-      <input type="search" placeholder="Find a case, firm, fund type or person" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a case" />
-      <h3>My open cases ({mine.length})</h3>
-      <ul>{mine.length ? mine.map(item) : <li className="sm mut empty">None. Pick yourself under "I am" to see yours.</li>}</ul>
-      <h3>Other open cases ({others.length})</h3>
-      <ul>{others.map(item)}</ul>
-      <details open={!!q || closed.some((c) => c.id === current)}>
-        <summary>
-          <h3>Closed ({closed.length})</h3>
-        </summary>
-        <ul>{closed.map(item)}</ul>
-      </details>
+      <input type="search" placeholder="Find a case, firm or person" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a case by id, client, fund, fund type, firm, domicile or person" />
+      {none ? (
+        <div className="no-match" role="status">
+          <p className="sm">No cases match “{q.trim()}”.</p>
+          <button className="link" onClick={() => setQ("")}>
+            Clear search
+          </button>
+        </div>
+      ) : (
+        <>
+          <h3>My open cases ({mine.length})</h3>
+          <ul>{mine.length ? mine.map(item) : <li className="sm mut empty">{q ? "None of yours match." : "None. Choose yourself under “I am” to see yours."}</li>}</ul>
+          <h3>Other open cases ({others.length})</h3>
+          <ul>{others.length ? others.map(item) : <li className="sm mut empty">None.</li>}</ul>
+          <details open={!!q || closed.some((c) => c.id === current)}>
+            <summary>
+              <h3>Closed ({closed.length})</h3>
+            </summary>
+            <ul>{closed.map(item)}</ul>
+          </details>
+        </>
+      )}
     </nav>
   );
 }
