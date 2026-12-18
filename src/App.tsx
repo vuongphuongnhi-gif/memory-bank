@@ -124,6 +124,8 @@ export default function App() {
   const [newOpen, setNewOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [glossOpen, setGlossOpen] = useState(false);
+  // Where you jumped from with "Open full case", so a "Back to …" link can take you there.
+  const [back, setBack] = useState<string | null>(null);
 
   const fallback = data.cases.filter((c) => c.stage < 6).sort((a, b) => (a.owner === me ? -1 : 0) - (b.owner === me ? -1 : 0) || b.id.localeCompare(a.id))[0];
   const c = getCase(data, hashId) ?? fallback;
@@ -138,10 +140,17 @@ export default function App() {
   }, [listOpen]);
 
   const pick = (id: string) => {
+    setBack(null);
     go(id);
     setListOpen(false);
     window.scrollTo(0, 0);
   };
+  const openCase = (id: string) => {
+    if (c) setBack(c.id);
+    go(id);
+    window.scrollTo(0, 0);
+  };
+  const backCase = back && back !== c?.id ? getCase(data, back) ?? null : null;
   const showCases = () => (isPhone() ? setListOpen(true) : document.querySelector<HTMLInputElement>("#sidebar input[type=search]")?.focus());
 
   return (
@@ -176,7 +185,7 @@ export default function App() {
           <DataTools onGlossary={() => setGlossOpen(true)} />
         </aside>
         {listOpen && <button className="scrim" aria-label="Close the case list" onClick={() => setListOpen(false)} />}
-        <main>{c ? <CaseView key={c.id} c={c} onCases={showCases} /> : <p>No cases yet. Choose “+ New case”.</p>}</main>
+        <main>{c ? <CaseView key={c.id} c={c} onCases={showCases} back={backCase} onBack={() => backCase && pick(backCase.id)} onOpenCase={openCase} /> : <p>No cases yet. Choose “+ New case”.</p>}</main>
       </div>
 
       <footer className="foot">All cases, people, firms and investors are made-up sample data. Demo: there is no sign-in, and changes are saved in this browser only.</footer>
