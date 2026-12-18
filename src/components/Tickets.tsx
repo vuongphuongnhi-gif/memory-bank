@@ -3,6 +3,7 @@ import { useStore } from "../lib/store";
 import { OUTCOMES, TYPES_BY_STAGE, fmtDate, today } from "../lib/stages";
 import { activeStaff, isActive, looseEmails, nextId, partyFor, quietDays, routeTicket, similarTickets, ticketStage } from "../lib/memory";
 import { T } from "./Term";
+import { CaseLink } from "./Peek";
 import type { Case, Email, Ticket } from "../lib/types";
 import type { Part } from "../lib/stages";
 
@@ -252,9 +253,7 @@ function NewTicket({ c, stage, parts, onDone }: { c: Case; stage: number; parts:
                     <T>{t.title}</T>
                   </b>{" "}
                   <span className="mut">
-                    <a className="src" href={`#${t.case}`} aria-label={`Open case ${t.case}`}>
-                      {t.case}
-                    </a>
+                    <CaseLink id={t.case} label={tc?.client} />
                     {tc ? ` ${partyFor(tc, ticketStage(t))}` : ""}, {fmtDate(t.opened)}
                   </span>
                   <div>

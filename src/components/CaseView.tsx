@@ -5,6 +5,7 @@ import { hasCloseMatches, isActive, lessonPart, lessonsFor, needsNow, partContex
 import { PartRow, StageTip, partAnchor } from "./PartRow";
 import { LooseEmails, StageTickets } from "./Tickets";
 import { CaseBrief } from "./CaseBrief";
+import { CaseLink, PeekCase, PeekProvider } from "./Peek";
 import { T } from "./Term";
 import type { Case } from "../lib/types";
 
@@ -78,7 +79,7 @@ function NeedsNow({ c, onGo }: { c: Case; onGo: (stage: number, id: string) => v
   );
 }
 
-export function CaseView({ c, onCases }: { c: Case; onCases: () => void }) {
+export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; onCases: () => void; back: Case | null; onBack: () => void; onOpenCase: (id: string) => void }) {
   const { data, me, updateCase } = useStore();
   const closed = c.stage === 6;
   const [stage, setStage] = useState(Math.min(c.stage, 5));
@@ -87,6 +88,7 @@ export function CaseView({ c, onCases }: { c: Case; onCases: () => void }) {
   const [guard, setGuard] = useState(false);
   const [undo, setUndo] = useState<{ from: number; to: number } | null>(null);
   const [jump, setJump] = useState<string | null>(null);
+  const [peekId, setPeekId] = useState<string | null>(null);
 
   // After a stage change, scroll to what the person asked for once the new stage is on screen.
   useEffect(() => {
@@ -148,239 +150,258 @@ export function CaseView({ c, onCases }: { c: Case; onCases: () => void }) {
   };
 
   return (
-    <div className="case-view">
-      <header className="case-head">
-        <div className="crumb-row">
-          <nav className="crumb" aria-label="Breadcrumb">
-            <button className="link" onClick={onCases}>
-              Cases
-            </button>{" "}
-            / <span className="cid">{c.id}</span>
-          </nav>
-          <button className="sec" onClick={() => setBriefOpen(true)}>
-            Case brief
-          </button>
-        </div>
-        <h1>
-          {c.client} <em>{c.fund}</em>
-        </h1>
-        <dl className="facts">
-          <div>
-            <dt>Owner</dt>
-            <dd>
-              {c.owner}
-              {!isActive(data, c.owner) && <span className="mut"> (has left)</span>}
-            </dd>
-          </div>
-          {c.ftype && (
-            <div>
-              <dt>Fund type</dt>
-              <dd>{c.ftype}</dd>
-            </div>
+    <PeekProvider value={{ peek: setPeekId, current: c.id }}>
+      <div className="case-view">
+        <header className="case-head">
+          {back && (
+            <p className="back-bar">
+              <button className="link" onClick={onBack}>
+                ← Back to {back.id} {back.client} {back.fund}
+              </button>
+            </p>
           )}
-          <div>
-            <dt>Law firm</dt>
-            <dd>{c.law}</dd>
+          <div className="crumb-row">
+            <nav className="crumb" aria-label="Breadcrumb">
+              <button className="link" onClick={onCases}>
+                Cases
+              </button>{" "}
+              / <span className="cid">{c.id}</span>
+            </nav>
+            <button className="sec" onClick={() => setBriefOpen(true)}>
+              Case brief
+            </button>
           </div>
-          <div>
-            <dt>Fund admin</dt>
-            <dd>{c.admin}</dd>
-          </div>
-          <div>
-            <dt>Domicile</dt>
-            <dd>{c.dom.join(", ")}</dd>
-          </div>
-          <div>
-            <dt>First close</dt>
-            <dd>{fmtDate(c.close)}</dd>
-          </div>
-          {closed && c.days ? (
+          <h1>
+            {c.client} <em>{c.fund}</em>
+          </h1>
+          <dl className="facts">
             <div>
-              <dt>Took</dt>
+              <dt>Owner</dt>
               <dd>
-                {c.days} working days, {c.rounds} review rounds, {c.nigo} <T>NIGO</T> returns
+                {c.owner}
+                {!isActive(data, c.owner) && <span className="mut"> (has left)</span>}
               </dd>
             </div>
-          ) : null}
-        </dl>
+            {c.ftype && (
+              <div>
+                <dt>Fund type</dt>
+                <dd>{c.ftype}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Law firm</dt>
+              <dd>{c.law}</dd>
+            </div>
+            <div>
+              <dt>Fund admin</dt>
+              <dd>{c.admin}</dd>
+            </div>
+            <div>
+              <dt>Domicile</dt>
+              <dd>{c.dom.join(", ")}</dd>
+            </div>
+            <div>
+              <dt>First close</dt>
+              <dd>{fmtDate(c.close)}</dd>
+            </div>
+            {closed && c.days ? (
+              <div>
+                <dt>Took</dt>
+                <dd>
+                  {c.days} working days, {c.rounds} review rounds, {c.nigo} <T>NIGO</T> returns
+                </dd>
+              </div>
+            ) : null}
+          </dl>
 
-        {!closed && <NeedsNow c={c} onGo={goTo} />}
+          {!closed && <NeedsNow c={c} onGo={goTo} />}
 
-        {news.length > 0 && (
-          <div className={"box " + (closed ? "was" : "news")}>
-            <span className="label">{closed ? "What was new on this case" : "New this time"}</span>
-            {news.join(" · ")}
-          </div>
-        )}
-        {closed && (
-          <p className="box was sm">
-            <span className="label">Closed case: read only</span>
-            This is the record of what went wrong and what fixed it. It feeds the notes on new cases, so problems can only be reported on open cases.
+          {news.length > 0 && (
+            <div className={"box " + (closed ? "was" : "news")}>
+              <span className="label">{closed ? "What was new on this case" : "New this time"}</span>
+              {news.join(" · ")}
+            </div>
+          )}
+          {closed && (
+            <p className="box was sm">
+              <span className="label">Closed case: read only</span>
+              This is the record of what went wrong and what fixed it. It feeds the notes on new cases, so problems can only be reported on open cases.
+            </p>
+          )}
+          {weak && !closed && (
+            <p className="box was sm">
+              <span className="label">No close matches</span>
+              Nothing in the past is very like this case, so the counts come from the nearest cases and are rough. Blue notes say what to ask first.
+            </p>
+          )}
+          <p className="similar">
+            <span>
+              Compared with {similar.length} similar {closed ? "closed" : "past"} cases:
+            </span>{" "}
+            {similar.map((x) => (
+              <CaseLink key={x.id} id={x.id} label={x.client} />
+            ))}
+            <span className="mut"> Similar means the same law firm, fund admin, client, fund type or domicile. Click a case to see what happened on it.</span>
           </p>
-        )}
-        {weak && !closed && (
-          <p className="box was sm">
-            <span className="label">No close matches</span>
-            Nothing in the past is very like this case, so the counts come from the nearest cases and are rough. Blue notes say what to ask first.
-          </p>
-        )}
-        <p className="similar">
-          <span>Compared with {similar.length} similar past cases:</span>{" "}
-          {similar.map((x) => (
-            <a key={x.id} className="src" href={`#${x.id}`} aria-label={`Open case ${x.id}, ${x.client}`}>
-              {x.id}
-            </a>
-          ))}
-          <span className="mut"> Similar means the same law firm, fund admin, client, fund type or domicile.</span>
-        </p>
-      </header>
+        </header>
 
-      <nav className="steps" aria-label="Stages">
-        {[1, 2, 3, 4, 5].map((s) => {
-          const { nNotes, open, status } = stepInfo(s);
-          return (
-            <button key={s} className="step" aria-current={s === stage ? "step" : undefined} onClick={() => setStage(s)}>
-              <b>
-                {s}. {STAGES[s]}
-              </b>
-              <span className={status === "You are here" ? "here" : ""}>{status}</span>
-              <span>
-                {nNotes} note{nNotes === 1 ? "" : "s"}
-                {open ? <span className="open-n"> · {open} open</span> : ""}
-              </span>
-            </button>
-          );
-        })}
-      </nav>
-      <label className="stage-pick">
-        Stage
-        <select value={stage} onChange={(e) => setStage(Number(e.target.value))}>
+        <nav className="steps" aria-label="Stages">
           {[1, 2, 3, 4, 5].map((s) => {
             const { nNotes, open, status } = stepInfo(s);
             return (
-              <option key={s} value={s}>
-                {s} of 5: {STAGES[s]} ({status.toLowerCase()}, {nNotes} notes{open ? `, ${open} open` : ""})
-              </option>
+              <button key={s} className="step" aria-current={s === stage ? "step" : undefined} onClick={() => setStage(s)}>
+                <b>
+                  {s}. {STAGES[s]}
+                </b>
+                <span className={status === "You are here" ? "here" : ""}>{status}</span>
+                <span>
+                  {nNotes} note{nNotes === 1 ? "" : "s"}
+                  {open ? <span className="open-n"> · {open} open</span> : ""}
+                </span>
+              </button>
             );
           })}
-        </select>
-      </label>
+        </nav>
+        <label className="stage-pick">
+          Stage
+          <select value={stage} onChange={(e) => setStage(Number(e.target.value))}>
+            {[1, 2, 3, 4, 5].map((s) => {
+              const { nNotes, open, status } = stepInfo(s);
+              return (
+                <option key={s} value={s}>
+                  {s} of 5: {STAGES[s]} ({status.toLowerCase()}, {nNotes} notes{open ? `, ${open} open` : ""})
+                </option>
+              );
+            })}
+          </select>
+        </label>
 
-      <section className="stage" aria-labelledby="stage-title">
-        <div id="stage-top" tabIndex={-1} />
-        {undo && (
-          <div className="undo" role="status">
-            <span>
-              {undo.to === 6 ? "Case closed." : `Moved to ${STAGES[undo.to]}.`} Recorded as done by {me}.
-            </span>
-            <button className="link" onClick={undoMove}>
-              Undo
-            </button>
-            <button className="link" onClick={() => setUndo(null)}>
-              Dismiss
-            </button>
-          </div>
-        )}
-        <div className="stage-head">
-          <div>
-            <h2 id="stage-title">
-              {stage}. {STAGES[stage]}
-            </h2>
-            <p className="sm mut">
-              <T>{STAGE_HINTS[stage]}</T>
-              {stage === 3 && ` · At this stage, similar means the same law firm: ${simHere.length ? `${simHere.length} past case${simHere.length > 1 ? "s" : ""} with ${c.law}` : `none with ${c.law}`}.`}
-            </p>
-          </div>
-          {!closed && (
-            <div className="progress">
-              <span className="sm">
-                {reviewed.length} of {parts.length} parts reviewed
+        <section className="stage" aria-labelledby="stage-title">
+          <div id="stage-top" tabIndex={-1} />
+          {undo && (
+            <div className="undo" role="status">
+              <span>
+                {undo.to === 6 ? "Case closed." : `Moved to ${STAGES[undo.to]}.`} Recorded as done by {me}.
               </span>
-              <span className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={parts.length} aria-valuenow={reviewed.length} aria-label="Parts reviewed">
-                <i style={{ width: `${(reviewed.length / parts.length) * 100}%` }} />
-              </span>
+              <button className="link" onClick={undoMove}>
+                Undo
+              </button>
+              <button className="link" onClick={() => setUndo(null)}>
+                Dismiss
+              </button>
             </div>
           )}
-        </div>
-
-        {attention.map(({ p, info }) => (
-          <PartRow key={p.key} c={c} stage={stage} part={p} ctx={ctx} info={info} of={simHere.length} mostCommon={maxHits > 0 && info.hits.length === maxHits} readOnly={closed} />
-        ))}
-        {safe.length > 0 && (
-          <div className="safe-group">
-            <h3>
-              No past problems <span className="mut">({safe.length})</span>
-            </h3>
-            {safe.map(({ p, info }) => (
-              <PartRow key={p.key} c={c} stage={stage} part={p} ctx={ctx} info={info} of={simHere.length} mostCommon={false} readOnly={closed} compact />
-            ))}
+          <div className="stage-head">
+            <div>
+              <h2 id="stage-title">
+                {stage}. {STAGES[stage]}
+              </h2>
+              <p className="sm mut">
+                <T>{STAGE_HINTS[stage]}</T>
+                {stage === 3 && ` · At this stage, similar means the same law firm: ${simHere.length ? `${simHere.length} past case${simHere.length > 1 ? "s" : ""} with ${c.law}` : `none with ${c.law}`}.`}
+              </p>
+            </div>
+            {!closed && (
+              <div className="progress">
+                <span className="sm">
+                  {reviewed.length} of {parts.length} parts reviewed
+                </span>
+                <span className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={parts.length} aria-valuenow={reviewed.length} aria-label="Parts reviewed">
+                  <i style={{ width: `${(reviewed.length / parts.length) * 100}%` }} />
+                </span>
+              </div>
+            )}
           </div>
-        )}
-        {otherLessons.length > 0 && (
-          <div className="part watch other">
-            <b className="pname">Other things to check</b>
-            <div className="part-right">
-              {otherLessons.map((l) => (
-                <div className="sticky lesson" key={l.id} title={l.id}>
-                  <span className="tag">Team lesson</span>
-                  <b>
-                    <T>{l.text}</T>
-                  </b>
-                  <span>
-                    <T>{l.why}</T>
-                  </span>
-                  <span className="meta">Seen on {l.src}</span>
-                </div>
+
+          {attention.map(({ p, info }) => (
+            <PartRow key={p.key} c={c} stage={stage} part={p} ctx={ctx} info={info} of={simHere.length} mostCommon={maxHits > 0 && info.hits.length === maxHits} readOnly={closed} />
+          ))}
+          {safe.length > 0 && (
+            <div className="safe-group">
+              <h3>
+                No past problems <span className="mut">({safe.length})</span>
+              </h3>
+              {safe.map(({ p, info }) => (
+                <PartRow key={p.key} c={c} stage={stage} part={p} ctx={ctx} info={info} of={simHere.length} mostCommon={false} readOnly={closed} compact />
               ))}
             </div>
-          </div>
-        )}
-        {!closed && <StageTip key={`tip-${stage}`} c={c} stage={stage} parts={parts} />}
-
-        <StageTickets key={`tk-${stage}`} c={c} stage={stage} parts={parts} readOnly={closed} />
-
-        <div className="stage-nav">
-          {stage > 1 ? <button onClick={() => setStage(stage - 1)}>← See {STAGES[stage - 1]}</button> : <span />}
-          {stage === c.stage && !closed ? (
-            guard ? null : (
-              <button className="pri" onClick={tryMove}>
-                {stage < 5 ? `Done: move to ${STAGES[stage + 1]} →` : "Done: close the case"}
-              </button>
-            )
-          ) : stage < 5 ? (
-            <button onClick={() => setStage(stage + 1)}>See {STAGES[stage + 1]} →</button>
-          ) : (
-            <span />
           )}
-        </div>
-        {guard && (
-          <div className="guard" role="alert">
-            <b>{stage === 5 ? "Close the case?" : `Move to ${STAGES[stage + 1]}?`}</b>
-            {unreviewed.length > 0 && (
-              <p>
-                {unreviewed.length} of {parts.length} parts not reviewed yet: {unreviewed.map((p) => p.label).join(", ")}.
-              </p>
-            )}
-            {openHere.length > 0 && (
-              <p>
-                {openHere.length} open problem{openHere.length > 1 ? "s" : ""} at this stage: {openHere.map((t) => t.title).join("; ")}.
-              </p>
-            )}
-            {stage === 5 && <p>A closed case becomes a read-only record. Its problems and fixes start showing as notes on similar cases.</p>}
-            <div className="row">
-              <button className="pri" onClick={move}>
-                {stage === 5 ? "Close the case" : unreviewed.length || openHere.length ? "Move anyway" : "Move"}
-              </button>
-              <button onClick={() => setGuard(false)} autoFocus>
-                Stay on {STAGES[stage]}
-              </button>
+          {otherLessons.length > 0 && (
+            <div className="part watch other">
+              <b className="pname">Other things to check</b>
+              <div className="part-right">
+                {otherLessons.map((l) => (
+                  <div className="sticky lesson" key={l.id} title={l.id}>
+                    <span className="tag">Team lesson</span>
+                    <b>
+                      <T>{l.text}</T>
+                    </b>
+                    <span>
+                      <T>{l.why}</T>
+                    </span>
+                    <span className="meta">Seen on {l.src}</span>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
-      </section>
+          )}
+          {!closed && <StageTip key={`tip-${stage}`} c={c} stage={stage} parts={parts} />}
 
-      <LooseEmails c={c} />
-      <CaseBrief c={c} open={briefOpen} onClose={() => setBriefOpen(false)} />
-    </div>
+          <StageTickets key={`tk-${stage}`} c={c} stage={stage} parts={parts} readOnly={closed} />
+
+          <div className="stage-nav">
+            {stage > 1 ? <button onClick={() => setStage(stage - 1)}>← See {STAGES[stage - 1]}</button> : <span />}
+            {stage === c.stage && !closed ? (
+              guard ? null : (
+                <button className="pri" onClick={tryMove}>
+                  {stage < 5 ? `Done: move to ${STAGES[stage + 1]} →` : "Done: close the case"}
+                </button>
+              )
+            ) : stage < 5 ? (
+              <button onClick={() => setStage(stage + 1)}>See {STAGES[stage + 1]} →</button>
+            ) : (
+              <span />
+            )}
+          </div>
+          {guard && (
+            <div className="guard" role="alert">
+              <b>{stage === 5 ? "Close the case?" : `Move to ${STAGES[stage + 1]}?`}</b>
+              {unreviewed.length > 0 && (
+                <p>
+                  {unreviewed.length} of {parts.length} parts not reviewed yet: {unreviewed.map((p) => p.label).join(", ")}.
+                </p>
+              )}
+              {openHere.length > 0 && (
+                <p>
+                  {openHere.length} open problem{openHere.length > 1 ? "s" : ""} at this stage: {openHere.map((t) => t.title).join("; ")}.
+                </p>
+              )}
+              {stage === 5 && <p>A closed case becomes a read-only record. Its problems and fixes start showing as notes on similar cases.</p>}
+              <div className="row">
+                <button className="pri" onClick={move}>
+                  {stage === 5 ? "Close the case" : unreviewed.length || openHere.length ? "Move anyway" : "Move"}
+                </button>
+                <button onClick={() => setGuard(false)} autoFocus>
+                  Stay on {STAGES[stage]}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        <LooseEmails c={c} />
+        <CaseBrief c={c} open={briefOpen} onClose={() => setBriefOpen(false)} />
+        <PeekCase
+          id={peekId}
+          from={c}
+          stage={stage}
+          onClose={() => setPeekId(null)}
+          onOpen={(id) => {
+            setPeekId(null);
+            onOpenCase(id);
+          }}
+        />
+      </div>
+    </PeekProvider>
   );
 }

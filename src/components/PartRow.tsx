@@ -3,6 +3,7 @@ import { useStore } from "../lib/store";
 import { firstName, fmtDate, today } from "../lib/stages";
 import { needsConfirm, nextId, type Sticky, type partInfo } from "../lib/memory";
 import { T } from "./Term";
+import { CaseLink } from "./Peek";
 import type { Case } from "../lib/types";
 import type { Part, PartContext } from "../lib/stages";
 
@@ -44,9 +45,7 @@ function SourceLinks({ ids }: { ids: string[] }) {
     <span className="sources">
       from{" "}
       {ids.map((id) => (
-        <a key={id} className="src" href={`#${id}`} aria-label={`Open case ${id}`}>
-          {id}
-        </a>
+        <CaseLink key={id} id={id} />
       ))}
     </span>
   );
@@ -193,9 +192,7 @@ export function PartRow({ c, stage, part, ctx, info, of, mostCommon, readOnly, c
                 {hits.flatMap((h) =>
                   h.tickets.map((t) => (
                     <li key={t.id}>
-                      <a className="src" href={`#${h.case.id}`} aria-label={`Open case ${h.case.id}`}>
-                        {h.case.id}
-                      </a>{" "}
+                      <CaseLink id={h.case.id} label={h.case.client} />{" "}
                       <T>{t.title}</T>
                       {t.fix && (
                         <div className="mut">
