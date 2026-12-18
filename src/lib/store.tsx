@@ -30,6 +30,39 @@ export function mergeSaved(base: Data, saved: Pick<Data, "cases" | "tickets" | "
   };
 }
 
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const str = (x: unknown) => typeof x === "string";
+
+/**
+ * Checks a data file someone loads (for example one a teammate downloaded) before it replaces what is in this browser.
+ * Returns the merged data, or a plain sentence saying what is wrong with the file.
+ */
+export function parseImport(raw: string): { data: Data } | { error: string } {
+  let obj: unknown;
+  try {
+    obj = JSON.parse(raw);
+  } catch {
+    return { error: "This file is not valid JSON. Use a file made with \u201cDownload data\u201d." };
+  }
+  if (!isObj(obj)) return { error: "This file does not look like Memory Bank data." };
+  for (const k of ["cases", "tickets", "emails", "notes"]) if (!Array.isArray(obj[k])) return { error: `The file has no list of ${k}. Use a file made with \u201cDownload data\u201d.` };
+  const cases = obj.cases as unknown[];
+  const okCase = (c: unknown) => isObj(c) && str(c.id) && str(c.client) && str(c.fund) && str(c.law) && str(c.admin) && Array.isArray(c.dom) && typeof c.stage === "number" && c.stage >= 1 && c.stage <= 6;
+  const okTicket = (t: unknown) => isObj(t) && str(t.id) && str(t.case) && str(t.title) && str(t.type) && (t.status === "Open" || t.status === "Resolved");
+  const okEmail = (e: unknown) => isObj(e) && str(e.id) && str(e.case) && str(e.subj);
+  const okNote = (n: unknown) => isObj(n) && str(n.id) && str(n.case) && str(n.text) && typeof n.stage === "number";
+  const bad = [
+    ["case", cases.findIndex((c) => !okCase(c))],
+    ["ticket", (obj.tickets as unknown[]).findIndex((t) => !okTicket(t))],
+    ["email", (obj.emails as unknown[]).findIndex((e) => !okEmail(e))],
+    ["note", (obj.notes as unknown[]).findIndex((n) => !okNote(n))],
+  ].find(([, i]) => (i as number) >= 0);
+  if (bad) return { error: `${String(bad[0])[0].toUpperCase() + String(bad[0]).slice(1)} number ${(bad[1] as number) + 1} in the file is missing information, so nothing was loaded.` };
+  const checks = isObj(obj.checks) ? (obj.checks as Data["checks"]) : {};
+  const confirms = isObj(obj.confirms) ? (obj.confirms as Data["confirms"]) : {};
+  return { data: mergeSaved(seedData(), { cases: obj.cases as Case[], tickets: obj.tickets as Ticket[], emails: obj.emails as Email[], notes: obj.notes as Note[], checks, confirms }) };
+}
+
 function load(): Data {
   try {
     const raw = localStorage.getItem(KEY);
@@ -64,6 +97,7 @@ interface Store {
   confirm: (stickyId: string) => void;
   reset: () => void;
   exportJson: () => void;
+  importData: (d: Data) => void;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -115,6 +149,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       confirm: (id) => setData((d) => ({ ...d, confirms: { ...d.confirms, [id]: { by: me, at: new Date().toISOString().slice(0, 10) } } })),
       setCheck: (caseId, key, on) => setData((d) => ({ ...d, checks: { ...d.checks, [caseId]: { ...(d.checks[caseId] ?? {}), [key]: on } } })),
       reset: () => setData(seedData()),
+      importData: (next) => setData(next),
       exportJson: () => {
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
         const a = document.createElement("a");

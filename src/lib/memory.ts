@@ -4,7 +4,7 @@
  * No React here, so all of it is unit-tested in memory.test.ts.
  */
 import type { Case, Data, Lesson, Note, Ticket } from "./types";
-import { FUND_NUMBERS, PARTS, SCOPING_LESSON_PART, TYPE_STAGE, daysBetween, firstName, fmtDate, splitFundName, today } from "./stages";
+import { FUND_NUMBERS, PARTS, SCOPING_LESSON_PART, TYPE_STAGE, daysBetween, firstName, fmtDate, splitFundName, toIso, today } from "./stages";
 
 export const isActive = (d: Data, name: string) => d.staff[name] === "Active";
 export const activeStaff = (d: Data) => Object.keys(d.staff).filter((n) => isActive(d, n));
@@ -104,6 +104,8 @@ export interface Sticky {
   sources: string[]; // case ids the note came from, so anyone can check it
   author?: string;
   confirmable: boolean; // a person can confirm it is still true
+  date: string; // YYYY-MM-DD the note was last known to be true (made, fixed or confirmed in the sheet)
+  code?: string; // internal id (NG-01, T-1152), kept out of the text and shown on hover
 }
 
 const caseIds = (s: string) => s.match(/C-\d+/g) ?? [];
@@ -120,9 +122,11 @@ export function stickiesFor(d: Data, c: Case, stage: number, part: string): Stic
         label: "Team lesson",
         title: l.text,
         body: l.why,
-        meta: `${l.id} · confirmed by ${l.by}, ${l.when}${l.status === "Check before use" ? " · check before use" : ""}`,
+        meta: `Confirmed by ${l.by}, ${l.when}${l.status === "Check before use" ? " · check before use" : ""}`,
         sources: caseIds(l.src),
         confirmable: true,
+        date: toIso(l.when),
+        code: l.id,
       });
   // fixes saved as lessons on cases with the same law firm (or fund admin, from stage 4)
   for (const t of d.tickets) {
@@ -130,7 +134,7 @@ export function stickiesFor(d: Data, c: Case, stage: number, part: string): Stic
     const tc = getCase(d, t.case);
     const who = t.resolvedBy ?? t.to ?? t.by;
     if (tc && partyFor(tc, stage) === partyFor(c, stage))
-      out.push({ id: t.id, kind: "learned", label: `${possessive(who)} fix`, title: t.title, body: `What worked: ${t.fix}`, meta: `${t.id}, ${fmtDate(t.closed)}`, sources: [t.case], author: who, confirmable: true });
+      out.push({ id: t.id, kind: "learned", label: `${possessive(who)} fix`, title: t.title, body: `What worked: ${t.fix}`, meta: `Fixed ${fmtDate(t.closed ?? t.updated ?? t.opened)}`, sources: [t.case], author: who, confirmable: true, date: t.closed ?? t.updated ?? t.opened, code: t.id });
   }
   // tips: this case's own, plus shared tips from similar cases
   for (const n of d.notes) {
@@ -148,6 +152,7 @@ export function stickiesFor(d: Data, c: Case, stage: number, part: string): Stic
         sources: n.case === c.id ? [] : [n.case],
         author: n.by,
         confirmable: n.case !== c.id,
+        date: n.at,
       });
   }
   return out;
@@ -172,7 +177,7 @@ export function firstTimeAdvice(d: Data, c: Case, stage: number, part: string): 
   const n = newness(d, c);
   const out: Sticky[] = [];
   const add = (key: string, title: string, body: string) =>
-    out.push({ id: `advice-${key}`, kind: "advice", label: "No memory: start here", title, body, meta: "General advice for a first time", sources: [], confirmable: false });
+    out.push({ id: `advice-${key}`, kind: "advice", label: "No memory: start here", title, body, meta: "General advice for a first time", sources: [], confirmable: false, date: today() });
   if (n.law) {
     if (stage === 1 && part === "law") add("law1", `Ask ${c.law} for their comments from a recent subscription review`, "There is no history with this firm. Their past comments are the fastest way to learn what they will ask for.");
     if (stage === 2 && part === "Subscription agreement") add("law2", `Agree signature pages and section order with ${c.law} before building`, "These were the most common counsel comments from other firms (signature pages on 6 cases, section order on 5).");
@@ -226,7 +231,7 @@ export function noMemoryFlags(d: Data, c: Case, stage: number, part: string): st
 }
 
 /** Short list of what is new on this case compared with everything before it. */
-export function whatsNew(d: Data, c: Case): string[] {
+export function whatsNew(d: Data, c: Case, opts: { closed?: boolean } = {}): string[] {
   const past = casesBefore(d, c);
   const out: string[] = [];
   if (!past.some((p) => p.law === c.law)) out.push(`First case with ${c.law}`);
@@ -240,7 +245,7 @@ export function whatsNew(d: Data, c: Case): string[] {
     const most = Math.max(...pf.map((x) => x.veh));
     if (c.veh > most) out.push(`More vehicles than ${c.client}'s last fund (${c.veh} vs ${most})`);
   }
-  if (!isActive(d, c.owner)) out.push(`Owner ${c.owner} has left`);
+  if (!opts.closed && !isActive(d, c.owner)) out.push(`Owner ${c.owner} has left`);
   return out;
 }
 
@@ -338,6 +343,68 @@ export function nextFundNumber(d: Data, client: string, series: string): string 
 export function clientDefaults(d: Data, client: string): { series: string; ftype: string } | null {
   const last = d.cases.filter((c) => c.client === client).sort((a, b) => b.opened.localeCompare(a.opened))[0];
   return last ? { series: splitFundName(last.fund).series, ftype: last.ftype } : null;
+}
+
+/** A note needs a person to say it is still true when nobody has done so for about six months. */
+export const CONFIRM_AFTER_DAYS = 180;
+export function needsConfirm(s: Sticky, confirms: Data["confirms"], now = today()): boolean {
+  if (!s.confirmable) return false;
+  const last = [s.date, confirms[s.id]?.at].filter(Boolean).sort().pop();
+  return !last || daysBetween(last, now) > CONFIRM_AFTER_DAYS;
+}
+
+export type PartLevel = "risk" | "watch" | "safe";
+
+/**
+ * Everything the screen needs for one part: how often it went wrong on similar cases, the notes,
+ * any "no memory" flags (dropped when a note already says what to do), the all-cases rate when the
+ * similar cases are thin, and how loud the part should look:
+ * risk = an open problem on this case, or it went wrong on 30% or more of similar cases, or the team has no memory of it;
+ * watch = something to read; safe = nothing went wrong and there is nothing to read.
+ */
+export function partInfo(d: Data, c: Case, stage: number, part: string, similar: Case[], weak: boolean) {
+  const hits = problemsAt(d, similar, stage, part);
+  const ratio = similar.length ? hits.length / similar.length : 0;
+  const stickies = stickiesFor(d, c, stage, part);
+  const advice = stickies.some((x) => x.kind === "advice");
+  const flags = advice ? [] : noMemoryFlags(d, c, stage, part);
+  const thin = weak || !similar.length || flags.length > 0 || advice;
+  const base = thin ? baseRate(d, stage, part) : null;
+  const baseRatio = base && base.of ? base.hits / base.of : 0;
+  const openHere = ticketsOf(d, c.id).filter((t) => t.status === "Open" && ticketStage(t) === stage && partOf(t) === part);
+  const level: PartLevel =
+    openHere.length || (hits.length && ratio >= 0.3) || flags.length || advice || (!similar.length && baseRatio >= 0.3)
+      ? "risk"
+      : hits.length || stickies.length || (base && base.hits)
+        ? "watch"
+        : "safe";
+  return { hits, ratio, stickies, flags, base, level, openHere };
+}
+
+/** Emails on a case that nobody has put on a ticket yet. */
+export function looseEmails(d: Data, c: Case) {
+  const T = ticketsOf(d, c.id);
+  return d.emails.filter((e) => e.case === c.id && (!e.ticket || !T.some((t) => t.id === e.ticket))).sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/** What needs the case owner now: open problems on any stage, the riskiest part of the current stage, and loose emails. */
+export function needsNow(d: Data, c: Case) {
+  const open = ticketsOf(d, c.id)
+    .filter((t) => t.status === "Open")
+    .sort((a, b) => ticketStage(a) - ticketStage(b) || a.opened.localeCompare(b.opened));
+  const stage = Math.min(c.stage, 5);
+  const sim = similarForStage(similarCases(d, c), c, stage);
+  const weak = !hasCloseMatches(d, c);
+  const risky = PARTS[stage]
+    .map((p) => ({ part: p, info: partInfo(d, c, stage, p.key, sim, weak) }))
+    .filter((x) => x.info.level === "risk")
+    .sort((a, b) => b.info.ratio - a.info.ratio)[0];
+  return {
+    stage,
+    open,
+    risky: risky ? { part: risky.part, hits: risky.info.hits.length, of: sim.length, noMemory: risky.info.flags.length > 0 || risky.info.stickies.some((x) => x.kind === "advice") } : null,
+    loose: c.stage < 6 ? looseEmails(d, c).length : 0,
+  };
 }
 
 export type { Note };

@@ -74,8 +74,8 @@ export const PARTS: Record<number, Part[]> = {
     { key: "Side letter", label: "Side letters", value: (c) => `Reviewed by ${c.law}` },
   ],
   4: [
-    { key: "Tax forms", label: "Tax forms", value: (c) => `Checked by ${shortAdmin(c.admin)}` },
-    { key: "AML checklist", label: "AML and owner documents", value: (c) => `Checked by ${shortAdmin(c.admin)}` },
+    { key: "Tax forms", label: "Tax forms", value: (c) => `Reviewed by ${shortAdmin(c.admin)}` },
+    { key: "AML checklist", label: "AML and owner documents", value: (c) => `Reviewed by ${shortAdmin(c.admin)}` },
     { key: "Investor questionnaire", label: "Investor questionnaire", value: () => "Eligibility answers" },
     { key: "Subscription agreement", label: "Signatures", value: () => "Every holder signs" },
   ],
@@ -89,9 +89,22 @@ const parse = (s: string) => {
   const [y, m, d] = s.split("-").map(Number);
   return new Date(y, m - 1, d);
 };
-export function fmtDate(s?: string | null, withYear = true): string {
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** One date format everywhere: "16 Dec 2026". Month-only values ("Dec 2026") are shown as they are. */
+export function fmtDate(s?: string | null): string {
   if (!s) return "";
-  return parse(s).toLocaleDateString("en-GB", withYear ? { day: "numeric", month: "short", year: "numeric" } : { day: "numeric", month: "short" });
+  if (!/^\d{4}-\d{2}-\d{2}/.test(s)) return s;
+  const d = parse(s.slice(0, 10));
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/** "Dec 2026" -> "2026-12-01", so month-only dates can be compared; ISO dates pass through. */
+export function toIso(s: string): string {
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const m = s.match(/^([A-Za-z]{3})\w*\s+(\d{4})$/);
+  const i = m ? MONTHS.indexOf(m[1][0].toUpperCase() + m[1].slice(1, 3).toLowerCase()) : -1;
+  return i >= 0 ? `${m![2]}-${String(i + 1).padStart(2, "0")}-01` : "";
 }
 export function today(): string {
   const t = new Date();
