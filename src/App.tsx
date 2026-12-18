@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
-import { useStore } from "./lib/store";
+import { useEffect, useRef, useState } from "react";
+import { parseImport, useStore } from "./lib/store";
 import { activeStaff, getCase } from "./lib/memory";
 import { CaseList } from "./components/CaseList";
 import { CaseView } from "./components/CaseView";
 import { NewCase } from "./components/NewCase";
+import { Glossary } from "./components/Term";
+import type { Data } from "./lib/types";
 
 /** The case id lives in the address (#C-131) so a case can be bookmarked or sent to a colleague. */
 function useHashCase(): [string, (id: string) => void] {
@@ -17,82 +19,167 @@ function useHashCase(): [string, (id: string) => void] {
   return [id, (x: string) => (location.hash = x)];
 }
 
+const isPhone = () => typeof matchMedia === "function" && matchMedia("(max-width: 900px)").matches;
+
+/** "I am": there is no sign-in in this demo, so people pick who they are. */
+function WhoAmI({ className }: { className: string }) {
+  const { data, me, setMe } = useStore();
+  return (
+    <label className={"me " + className} title="Demo: there is no sign-in, so pick who you are">
+      I am
+      <select value={me} onChange={(e) => setMe(e.target.value)}>
+        {activeStaff(data).map((n) => (
+          <option key={n}>{n}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** Download, load and reset the data. Everything is saved in this browser only, so this is how a teammate gets your changes. */
+function DataTools({ onGlossary }: { onGlossary: () => void }) {
+  const { reset, exportJson, importData } = useStore();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [pending, setPending] = useState<{ name: string; data: Data } | null>(null);
+  const [msg, setMsg] = useState("");
+
+  const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    setPending(null);
+    if (!f) return;
+    if (f.size > 5_000_000) return setMsg("That file is over 5 MB, which is too big for Memory Bank data.");
+    const r = parseImport(await f.text());
+    if ("error" in r) return setMsg(r.error);
+    setMsg("");
+    setPending({ name: f.name, data: r.data });
+  };
+
+  return (
+    <div className="tools">
+      <p className="sm mut">Your changes are saved in this browser only. To share them, download the data and have a teammate load it.</p>
+      <button className="link" onClick={exportJson}>
+        Download data
+      </button>
+      <button className="link" onClick={() => fileRef.current?.click()}>
+        Load data from a file
+      </button>
+      <input ref={fileRef} type="file" accept="application/json,.json" className="sr" tabIndex={-1} aria-hidden="true" onChange={onFile} />
+      {pending && (
+        <div className="confirm-line" role="alert">
+          Load {pending.name}? It replaces the data in this browser with {pending.data.cases.length} cases and {pending.data.tickets.length} problems.{" "}
+          <button
+            className="link"
+            onClick={() => {
+              importData(pending.data);
+              setMsg(`Loaded ${pending.data.cases.length} cases from ${pending.name}.`);
+              setPending(null);
+            }}
+          >
+            Load
+          </button>{" "}
+          <button className="link" onClick={() => setPending(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {msg && (
+        <p className="sm" role="status">
+          {msg}
+        </p>
+      )}
+      {confirmReset ? (
+        <div className="confirm-line" role="alert">
+          Wipe your changes and go back to the sample data?{" "}
+          <button
+            className="link"
+            onClick={() => {
+              reset();
+              setConfirmReset(false);
+              setMsg("Back to the sample data.");
+            }}
+          >
+            Yes, reset
+          </button>{" "}
+          <button className="link" onClick={() => setConfirmReset(false)}>
+            No
+          </button>
+        </div>
+      ) : (
+        <button className="link" onClick={() => setConfirmReset(true)}>
+          Reset to sample data
+        </button>
+      )}
+      <button className="link" onClick={onGlossary}>
+        Words we use
+      </button>
+    </div>
+  );
+}
+
 export default function App() {
-  const { data, me, setMe, reset, exportJson } = useStore();
+  const { data, me } = useStore();
   const [hashId, go] = useHashCase();
   const [newOpen, setNewOpen] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
   const [listOpen, setListOpen] = useState(false);
+  const [glossOpen, setGlossOpen] = useState(false);
 
   const fallback = data.cases.filter((c) => c.stage < 6).sort((a, b) => (a.owner === me ? -1 : 0) - (b.owner === me ? -1 : 0) || b.id.localeCompare(a.id))[0];
   const c = getCase(data, hashId) ?? fallback;
+
+  // On a phone the case list slides over the page: Escape closes it, and the search box gets the focus.
+  useEffect(() => {
+    if (!listOpen) return;
+    document.querySelector<HTMLInputElement>("#sidebar input[type=search]")?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setListOpen(false);
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [listOpen]);
 
   const pick = (id: string) => {
     go(id);
     setListOpen(false);
     window.scrollTo(0, 0);
   };
+  const showCases = () => (isPhone() ? setListOpen(true) : document.querySelector<HTMLInputElement>("#sidebar input[type=search]")?.focus());
 
   return (
     <>
       <header className="bar">
         <div className="bar-in">
-          <button className="menu" onClick={() => setListOpen(!listOpen)} aria-expanded={listOpen} aria-controls="sidebar">
-            Cases
+          <button className="menu" onClick={() => setListOpen(true)} aria-expanded={listOpen} aria-controls="sidebar">
+            ☰ Cases
           </button>
           <b className="brand">
-            <span className="tri">▲</span>Memory Bank<span className="slash">/ Case desk</span>
+            <span className="tri" aria-hidden="true">
+              ▲
+            </span>
+            Memory Bank<span className="slash">/ Case desk</span>
           </b>
-          <label className="me">
-            I am
-            <select value={me} onChange={(e) => setMe(e.target.value)}>
-              {activeStaff(data).map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>
-          </label>
-          <button className="pri light" onClick={() => setNewOpen(true)}>
-            + New case
+          <WhoAmI className="desk-only" />
+          <button className="sec new-btn" onClick={() => setNewOpen(true)}>
+            + <span className="new-long">New case</span>
+            <span className="new-short">New</span>
           </button>
         </div>
       </header>
 
       <div className="layout">
-        <aside id="sidebar" className={listOpen ? "open" : ""}>
-          <CaseList current={c?.id ?? ""} onPick={pick} />
-          <div className="tools">
-            <button className="link" onClick={exportJson}>
-              Download all data (JSON)
-            </button>
-            {confirmReset ? (
-              <span>
-                Wipe your changes?{" "}
-                <button
-                  className="link danger"
-                  onClick={() => {
-                    reset();
-                    setConfirmReset(false);
-                  }}
-                >
-                  Yes, reset
-                </button>{" "}
-                <button className="link" onClick={() => setConfirmReset(false)}>
-                  No
-                </button>
-              </span>
-            ) : (
-              <button className="link" onClick={() => setConfirmReset(true)}>
-                Reset to sample data
-              </button>
-            )}
+        <aside id="sidebar" className={listOpen ? "open" : ""} aria-label="Cases and data">
+          <div className="side-top phone-only">
+            <b>Cases</b>
+            <button onClick={() => setListOpen(false)}>Close</button>
           </div>
+          <WhoAmI className="phone-only" />
+          <CaseList current={c?.id ?? ""} onPick={pick} />
+          <DataTools onGlossary={() => setGlossOpen(true)} />
         </aside>
-        <main>{c ? <CaseView c={c} /> : <p>No cases yet. Click “+ New case”.</p>}</main>
+        {listOpen && <button className="scrim" aria-label="Close the case list" onClick={() => setListOpen(false)} />}
+        <main>{c ? <CaseView key={c.id} c={c} onCases={showCases} /> : <p>No cases yet. Choose “+ New case”.</p>}</main>
       </div>
 
-      <footer className="foot sm mut">
-        All cases, people, firms and investors are made-up sample data. Your changes are saved in this browser only.
-      </footer>
+      <footer className="foot">All cases, people, firms and investors are made-up sample data. Demo: there is no sign-in, and changes are saved in this browser only.</footer>
 
       <NewCase
         open={newOpen}
@@ -102,6 +189,7 @@ export default function App() {
           pick(id);
         }}
       />
+      <Glossary open={glossOpen} onClose={() => setGlossOpen(false)} />
     </>
   );
 }
