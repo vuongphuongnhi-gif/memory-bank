@@ -3,7 +3,8 @@
 **Live app:** https://vuongphuongnhi-gif.github.io/memory-bank/
 
 A case desk for fund-onboarding teams that stops them re-solving problems they have already solved.
-Every case walks through the same five stages. At each stage the app lists every part of the case to check,
+Every case opens on **Needs you now**: the open problems, the riskiest part and any emails not yet filed, each one click away.
+Below that, every case walks through the same five stages. At each stage the app lists every part of the case to review,
 shows how often that part went wrong on similar past cases, and sticks a note right where a past fix applies.
 
 ![Case C-131 at the Investor submissions stage](docs/screenshot.png)
@@ -17,27 +18,32 @@ of people who have left, so each new case starts from zero, and nobody can see w
 
 ## How it works
 
-1. **Open or create a case.** Enter the client, fund type (private equity, venture capital, private credit, real estate, infrastructure),
+1. **Open or create a case.** The case opens on **Needs you now**: open problems on any stage, the part most likely to
+   go wrong at the current stage, and emails not yet on a problem. Each has a "Go" button that jumps straight to it.
+   To create one, enter the client, fund type (private equity, venture capital, private credit, real estate, infrastructure),
    fund series and number (pre-filled with the client's next fund, e.g. Fund IV), law firm, fund admin, domicile, vehicles and first close.
    The app picks an owner (whoever has worked most with that law firm and fund admin) and lists what is new this time,
    such as a first Luxembourg vehicle or a first private credit fund for this client.
 2. **Work through the stages:** Scoping → Build documents → Counsel review → Investor submissions → Fund admin export.
-   Each stage is a checklist of the parts of the case for that stage. Ticks are saved.
+   Each stage lists the parts of the case to review; tick "reviewed" as you go.
 3. **Each part shows its history:** "Went wrong on 5 of 10 similar cases", with the cases and what fixed them.
-   The part that goes wrong most often is flagged.
+   Only parts at risk get a red edge (an open problem, wrong on 30% or more of similar cases, or no team memory).
+   Parts with no past problems fold into one line each under "No past problems".
 4. **Sticky notes sit on the part they are about:**
    - yellow: lessons from the team's Memory Bank sheet
    - green "Sara's fix": fixes saved on other cases with the same law firm (or fund admin, from stage 4), named after who fixed it
-   - pink "Linh's tip": a tip someone wrote on a part, named after them (a tip is something worth knowing; a ticket is something that went wrong)
+   - pink "Linh's tip": a tip someone wrote on a part, named after them. One "+ Add a tip" per stage; pick the part.
+     (A tip is something worth knowing; a problem is something that went wrong.)
    - blue "No memory: start here": what to ask first when the law firm, fund admin, domicile or fund type is new
-5. **Problems become tickets at the stage they happen,** with their emails inside. A new ticket shows who it goes to
-   and the same problem from past cases. When it is fixed, the owner writes one line on what worked and ticks
-   "save as a lesson". From then on it appears as a sticky note on every similar case.
-6. **"Done: move to the next stage"** moves the case forward. When the last stage is done the case closes.
-7. **Closed cases are read only.** They are the record that feeds the sticky notes on new cases, so tickets can only be
-   opened, fixed or emailed on open cases.
-
-8. **Every note links to its source cases**, and anyone can click "Still true? Confirm" to record that a lesson still holds.
+5. **Report a problem at the stage it happens** (internally a "ticket"), on the part it is about, with its emails inside.
+   The form shows who it goes to and the same problem from past cases. When it is fixed, the owner writes one line on
+   what worked and ticks "save as a lesson". From then on it appears as a sticky note on every similar case.
+   A fixed problem that comes back can be reopened.
+6. **"Done: move to the next stage"** moves the case forward. If parts are not reviewed or problems are still open,
+   the app says which and asks first. Closing a case always asks. Every move can be undone.
+7. **Closed cases are read only.** They are the record that feeds the sticky notes on new cases, so problems can only be
+   reported, fixed or emailed on open cases.
+8. **Every note links to its source cases.** Notes over six months old ask "Still true? Confirm", so old advice gets checked.
 9. **Case brief:** one page per case with what is new, how similar cases went, and per stage the part that most often
    goes wrong and the notes to act on. Copy it as text or print it to PDF.
 
@@ -83,7 +89,10 @@ enough: results must be consistent and easy to defend. The app follows the same 
 
 - Keep the team's workflow: tickets and emails stay the unit of work; the only new habit is one line of "what worked".
 - Automate what is not error-prone (routing, tagging, counting); people write the fixes and decide what is a lesson.
-- Built for entry-level case owners who check rather than decide: every stage is an obvious checklist.
+- Built for entry-level case owners who check rather than decide: what needs doing is at the top, every stage is an obvious checklist,
+  and fund terms (NIGO, KYC, W-8BEN-E, FATCA…) explain themselves on hover or tap, with the full list under "Words we use".
+- Red only where something is at risk, amber for new or watch, green for done; one filled lime button per screen (the stage move).
+- Works on a phone: one-row header, a stage picker instead of the stepper, the case list slides over the page, 44px tap targets.
 
 ## Run it locally
 
@@ -105,20 +114,24 @@ src/
   lib/stages.ts           the five stages and the parts checked at each one
   lib/memory.ts           the memory: similar cases, pain points, lessons, routing (pure functions)
   lib/memory.test.ts      tests for lib/memory.ts
+  lib/review.test.ts      tests for risk levels, confirm timing, dates, terms, data loading and "needs you now"
+  lib/glossary.ts         plain-language meanings of the fund terms
   lib/store.tsx           app state, saved in the browser (store.test.ts checks saved data is merged safely)
-  components/             CaseList, CaseView, PartRow, Tickets, NewCase
+  components/             CaseList, CaseView, PartRow, Tickets, NewCase, CaseBrief, Term
 .github/workflows/        runs the tests, builds and deploys to GitHub Pages on every push to main
 ```
 
-## Tickets in one sentence
+## Problems (tickets) in one sentence
 
-A ticket is a written note that something went wrong on a case: it has an owner until it is fixed, keeps its emails
-together, and when fixed its one line of "what worked" becomes a sticky note on the next similar case.
+A problem, called a ticket in the data, is a written note that something went wrong on a case: it has an owner until it is fixed,
+keeps its emails together, and when fixed its one line of "what worked" becomes a sticky note on the next similar case.
 
 ## Data and storage
 
-This version saves everything in the visitor's browser (localStorage), starting from the sample data, so anyone
-can try it without an account. "Download all data (JSON)" exports it; "Reset to sample data" starts over.
+This demo has **no sign-in** (pick who you are under "I am") and saves everything in the visitor's browser
+(localStorage), starting from the sample data, so anyone can try it without an account. That also means a teammate on
+another computer does not see your changes: use **Download data** and have them use **Load data from a file**
+(the file is checked first, and nothing is loaded if anything is missing). "Reset to sample data" starts over.
 
 To share one memory across a team, replace `src/lib/store.tsx` with calls to a shared API and database.
 Nothing else changes: all the matching logic lives in `src/lib/memory.ts`. In production, tickets and emails would
@@ -128,5 +141,6 @@ flow in automatically from the team's ticketing system and inboxes, so nobody ha
 
 - All text people type is rendered by React as plain text; the app never injects HTML.
 - Saved data is checked on load. If it is missing or damaged, the app falls back to the sample data.
+- A loaded data file must be under 5 MB and pass the same checks; it replaces the browser's data only after you confirm.
 - Text fields have length limits.
 - No secrets, keys or personal data are in the repo.
