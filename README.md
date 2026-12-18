@@ -43,7 +43,7 @@ of people who have left, so each new case starts from zero, and nobody can see w
    the app says which and asks first. Closing a case always asks. Every move can be undone.
 7. **Closed cases are read only.** They are the record that feeds the sticky notes on new cases, so problems can only be
    reported, fixed or emailed on open cases.
-8. **Every note links to its source cases.** Notes over six months old ask "Still true? Confirm", so old advice gets checked.
+8. **Every note links to its source cases.** Clicking a case number opens a panel with what happened on that case, so you keep your place; "Open full case" goes there and shows a "Back to" link. Notes over six months old ask "Still true? Confirm", so old advice gets checked.
 9. **Case brief:** one page per case with what is new, how similar cases went, and per stage the part that most often
    goes wrong and the notes to act on. Copy it as text or print it to PDF.
 
