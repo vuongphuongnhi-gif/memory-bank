@@ -19,7 +19,6 @@ function useHashCase(): [string, (id: string) => void] {
   return [id, (x: string) => (location.hash = x)];
 }
 
-const isPhone = () => typeof matchMedia === "function" && matchMedia("(max-width: 900px)").matches;
 
 /** "I am": there is no sign-in in this demo, so people pick who they are. */
 function WhoAmI({ className }: { className: string }) {
@@ -119,7 +118,7 @@ function DataTools({ onGlossary }: { onGlossary: () => void }) {
 }
 
 export default function App() {
-  const { data, me } = useStore();
+  const { data } = useStore();
   const [hashId, go] = useHashCase();
   const [newOpen, setNewOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
@@ -146,8 +145,9 @@ export default function App() {
   // Where you jumped from with "Open full case", so a "Back to …" link can take you there.
   const [back, setBack] = useState<string | null>(null);
 
-  const fallback = data.cases.filter((c) => c.stage < 6).sort((a, b) => (a.owner === me ? -1 : 0) - (b.owner === me ? -1 : 0) || b.id.localeCompare(a.id))[0];
-  const c = getCase(data, hashId) ?? fallback;
+  // No case in the address = the start screen: pick who you are, then see your own open cases.
+  const c = getCase(data, hashId) ?? null;
+  const home = !c;
 
   // On a phone the case list slides over the page: Escape closes it, and the search box gets the focus.
   useEffect(() => {
@@ -170,50 +170,78 @@ export default function App() {
     window.scrollTo(0, 0);
   };
   const backCase = back && back !== c?.id ? getCase(data, back) ?? null : null;
-  const showCases = () => (isPhone() ? setListOpen(true) : document.querySelector<HTMLInputElement>("#sidebar input[type=search]")?.focus());
+  const goHome = () => {
+    setBack(null);
+    setListOpen(false);
+    go("");
+    window.scrollTo(0, 0);
+  };
 
   return (
     <>
       <header className="bar">
         <div className="bar-in">
-          <button className="menu" onClick={() => setListOpen(true)} aria-expanded={listOpen} aria-controls="sidebar">
-            ☰ Cases
-          </button>
-          <b className="brand">
+          {!home && (
+            <button className="menu" onClick={() => setListOpen(true)} aria-expanded={listOpen} aria-controls="sidebar">
+              ☰ My cases
+            </button>
+          )}
+          <button className="brand" onClick={goHome} aria-label="Memory Bank: go to the start screen">
             <span className="tri" aria-hidden="true">
               ▲
             </span>
             Memory Bank<span className="slash">/ Case desk</span>
-          </b>
-          <WhoAmI className="desk-only" />
+          </button>
+          {!home && <WhoAmI className="desk-only" />}
           <details className="data-menu desk-only" ref={menuRef}>
             <summary>Data and help</summary>
             <div className="data-pop">
               <DataTools onGlossary={() => openGlossary()} />
             </div>
           </details>
-          <button className="sec new-btn" onClick={() => setNewOpen(true)}>
-            + <span className="new-long">New case</span>
-            <span className="new-short">New</span>
-          </button>
+          {!home && (
+            <button className="sec new-btn" onClick={() => setNewOpen(true)}>
+              + <span className="new-long">New case</span>
+              <span className="new-short">New</span>
+            </button>
+          )}
         </div>
       </header>
 
-      <div className="layout">
-        <aside id="sidebar" className={listOpen ? "open" : ""} aria-label="Cases and data">
-          <div className="side-top phone-only">
-            <b>Cases</b>
-            <button onClick={() => setListOpen(false)}>Close</button>
+      {home ? (
+        <main className="home">
+          <h1>Memory Bank</h1>
+          <p className="mut">The team’s past fixes, on the case you are working on.</p>
+          <div className="home-who">
+            <WhoAmI className="big" />
+            <button className="sec" onClick={() => setNewOpen(true)}>
+              + New case
+            </button>
           </div>
-          <WhoAmI className="phone-only" />
-          <CaseList current={c?.id ?? ""} onPick={pick} />
+          <CaseList current="" onPick={pick} />
           <div className="phone-tools">
             <DataTools onGlossary={() => openGlossary()} />
           </div>
-        </aside>
-        {listOpen && <button className="scrim" aria-label="Close the case list" onClick={() => setListOpen(false)} />}
-        <main>{c ? <CaseView key={c.id} c={c} onCases={showCases} back={backCase} onBack={() => backCase && pick(backCase.id)} onOpenCase={openCase} /> : <p>No cases yet. Choose “+ New case”.</p>}</main>
-      </div>
+        </main>
+      ) : (
+        <div className="layout">
+          <aside id="sidebar" className={listOpen ? "open" : ""} aria-label="My cases and data">
+            <div className="side-top phone-only">
+              <b>My cases</b>
+              <button onClick={() => setListOpen(false)}>Close</button>
+            </div>
+            <WhoAmI className="phone-only" />
+            <CaseList current={c.id} onPick={pick} />
+            <div className="phone-tools">
+              <DataTools onGlossary={() => openGlossary()} />
+            </div>
+          </aside>
+          {listOpen && <button className="scrim" aria-label="Close the case list" onClick={() => setListOpen(false)} />}
+          <main>
+            <CaseView key={c.id} c={c} onCases={goHome} back={backCase} onBack={() => backCase && pick(backCase.id)} onOpenCase={openCase} />
+          </main>
+        </div>
+      )}
 
       <footer className="foot">All cases, people, firms and investors are made-up sample data. Demo: there is no sign-in, and changes are saved in this browser only.</footer>
 
