@@ -18,10 +18,13 @@ of people who have left, so each new case starts from zero, and nobody can see w
 
 ## How it works
 
-1. **Open or create a case.** The case opens on the stage it is at. The stage cards say which stages still have open
-   problems, and the part to start with is marked "Start here". To create one, enter the client, fund type (private equity, venture capital, private credit, real estate, infrastructure),
-   fund series and number (pre-filled with the client's next fund, e.g. Fund IV), law firm, fund admin, domicile and first close
-   (template, vehicles and investors sit under "More details").
+1. **Pick who you are, then open or create a case.** The start screen shows "I am", "+ New case" and only your own
+   open cases (search finds any case, open or closed). Under the case title, one short paragraph says what the case is:
+   fund type, domicile, lawyers, fund admin, owner and first close. That is the only place these facts appear.
+   The case opens on the stage it is at; the stage cards say which stages still have open problems, and the part to
+   start with is marked "Start here". To create a case, enter the client, fund type (private equity, venture capital,
+   private credit, real estate, infrastructure), fund number (pre-filled with the client's next fund, e.g. Fund IV),
+   law firm, fund admin, domicile and first close (template, vehicles and investors sit under "More details").
    The app picks an owner (whoever has worked most with that law firm and fund admin) and lists what is new this time,
    such as a first Luxembourg vehicle or a first private credit fund for this client.
 2. **Work through the stages:** Scoping → Build documents → Counsel review → Investor submissions → Fund admin export.
@@ -47,8 +50,6 @@ of people who have left, so each new case starts from zero, and nobody can see w
 7. **Closed cases are read only.** They are the record that feeds the sticky notes on new cases, so problems can only be
    reported, fixed or emailed on open cases.
 8. **Every note links to its source cases.** Clicking a case number opens a panel with what happened on that case, so you keep your place; "Open full case" goes there and shows a "Back to" link. Notes over six months old ask "Still true? Confirm", so old advice gets checked.
-9. **Case brief:** one page per case with what is new, how similar cases went, and per stage the part that most often
-   goes wrong and the notes to act on. Copy it as text or print it to PDF.
 
 ### A completely new case
 
@@ -83,7 +84,6 @@ enough: results must be consistent and easy to defend. The app follows the same 
 - **Source-backed:** every count and sticky note names and links the cases it came from, so anyone can check it.
 - **Standardised workflow:** every case runs through the same five stages and the same parts, so nothing depends on
   who is asking.
-- **Structured output:** the case brief turns the memory into a deliverable you can send.
 - **Automate the clearly defined, keep people on judgement:** matching, counting and routing are automatic;
   deciding what worked, what counts as a lesson and whether it is still true stays with people.
 - **Incomplete records lower accuracy:** emails not on a ticket and weak matches are shown, not hidden.
@@ -120,7 +120,7 @@ src/
   lib/review.test.ts      tests for risk levels, confirm timing, dates, terms, data loading and what needs doing
   lib/glossary.ts         plain-language meanings of the fund terms
   lib/store.tsx           app state, saved in the browser (store.test.ts checks saved data is merged safely)
-  components/             CaseList, CaseView, PartRow, Tickets, NewCase, CaseBrief, Term
+  components/             CaseList, CaseView, PartRow, Tickets, NewCase, CaseBrief (the one-paragraph summary), Peek, Term
 .github/workflows/        runs the tests, builds and deploys to GitHub Pages on every push to main
 ```
 
