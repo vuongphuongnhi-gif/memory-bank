@@ -3,9 +3,9 @@
 **Live app:** https://vuongphuongnhi-gif.github.io/memory-bank/
 
 A case desk for fund-onboarding teams that stops them re-solving problems they have already solved.
-Every case opens on **Needs you now**: the open problems, the riskiest part and any emails not yet filed, each one click away.
-Below that, every case walks through the same five stages. At each stage the app lists every part of the case to review,
-shows how often that part went wrong on similar past cases, and sticks a note right where a past fix applies.
+Every case walks through the same five stages. At each stage the app lists the parts of the case to review, one line each:
+any open problem, how often that part went wrong on similar past cases, and how many notes it has. Open a part to see
+the problems, the notes from past fixes and what happened before. The details stay behind a click, so the page stays short.
 
 ![Case C-131 at the Investor submissions stage](docs/screenshot.png)
 
@@ -18,24 +18,27 @@ of people who have left, so each new case starts from zero, and nobody can see w
 
 ## How it works
 
-1. **Open or create a case.** The case opens on **Needs you now**: open problems on any stage, the part most likely to
-   go wrong at the current stage, and emails not yet on a problem. Each has a "Go" button that jumps straight to it.
-   To create one, enter the client, fund type (private equity, venture capital, private credit, real estate, infrastructure),
-   fund series and number (pre-filled with the client's next fund, e.g. Fund IV), law firm, fund admin, domicile, vehicles and first close.
+1. **Open or create a case.** The case opens on the stage it is at. The stage cards say which stages still have open
+   problems, and the part to start with is marked "Start here". To create one, enter the client, fund type (private equity, venture capital, private credit, real estate, infrastructure),
+   fund series and number (pre-filled with the client's next fund, e.g. Fund IV), law firm, fund admin, domicile and first close
+   (template, vehicles and investors sit under "More details").
    The app picks an owner (whoever has worked most with that law firm and fund admin) and lists what is new this time,
    such as a first Luxembourg vehicle or a first private credit fund for this client.
 2. **Work through the stages:** Scoping → Build documents → Counsel review → Investor submissions → Fund admin export.
    Each stage lists the parts of the case to review; tick "reviewed" as you go.
-3. **Each part shows its history:** "Went wrong on 5 of 10 similar cases", with the cases and what fixed them.
-   Only parts at risk get a red edge (an open problem, wrong on 30% or more of similar cases, or no team memory).
+3. **Each part is one line until you open it:** "Went wrong on 5 of 10 similar cases", any open problem and the number
+   of notes. Opened, it shows the open problems, the notes, what happened on the similar cases and buttons to
+   "Report a problem here" or "Add a tip here". One colour per meaning on the left edge: red = an open problem,
+   amber = went wrong on 30% or more of similar cases, blue = the team has no memory of this yet, green = reviewed.
    Parts with no past problems fold into one line each under "No past problems".
 4. **Sticky notes sit on the part they are about:**
    - yellow: lessons from the team's Memory Bank sheet
    - green "Sara's fix": fixes saved on other cases with the same law firm (or fund admin, from stage 4), named after who fixed it
-   - pink "Linh's tip": a tip someone wrote on a part, named after them. One "+ Add a tip" per stage; pick the part.
+   - pink "Linh's tip": a tip someone wrote on a part, named after them, with "Add a tip here" on the part.
      (A tip is something worth knowing; a problem is something that went wrong.)
    - blue "No memory: start here": what to ask first when the law firm, fund admin, domicile or fund type is new
-5. **Report a problem at the stage it happens** (internally a "ticket"), on the part it is about, with its emails inside.
+5. **Report a problem on the part it is about** (internally a "ticket"), with its emails inside. Emails not yet on a
+   problem are listed at the end of the stage, above the "Done" button.
    The form shows who it goes to and the same problem from past cases. When it is fixed, the owner writes one line on
    what worked and ticks "save as a lesson". From then on it appears as a sticky note on every similar case.
    A fixed problem that comes back can be reopened.
@@ -114,7 +117,7 @@ src/
   lib/stages.ts           the five stages and the parts checked at each one
   lib/memory.ts           the memory: similar cases, pain points, lessons, routing (pure functions)
   lib/memory.test.ts      tests for lib/memory.ts
-  lib/review.test.ts      tests for risk levels, confirm timing, dates, terms, data loading and "needs you now"
+  lib/review.test.ts      tests for risk levels, confirm timing, dates, terms, data loading and what needs doing
   lib/glossary.ts         plain-language meanings of the fund terms
   lib/store.tsx           app state, saved in the browser (store.test.ts checks saved data is merged safely)
   components/             CaseList, CaseView, PartRow, Tickets, NewCase, CaseBrief, Term
@@ -130,7 +133,7 @@ keeps its emails together, and when fixed its one line of "what worked" becomes 
 
 This demo has **no sign-in** (pick who you are under "I am") and saves everything in the visitor's browser
 (localStorage), starting from the sample data, so anyone can try it without an account. That also means a teammate on
-another computer does not see your changes: use **Download data** and have them use **Load data from a file**
+another computer does not see your changes: use **Download data** (in the "Data and help" menu) and have them use **Load data from a file**
 (the file is checked first, and nothing is loaded if anything is missing). "Reset to sample data" starts over.
 
 To share one memory across a team, replace `src/lib/store.tsx` with calls to a shared API and database.
