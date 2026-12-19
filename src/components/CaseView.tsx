@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { useStore } from "../lib/store";
-import { PARTS, STAGES, STAGE_HINTS, fmtDate } from "../lib/stages";
-import { hasCloseMatches, isActive, lessonPart, lessonsFor, partContext, partInfo, partOf, similarCases, similarForStage, stickiesFor, ticketStage, whatsNew } from "../lib/memory";
+import { PARTS, STAGES, STAGE_HINTS } from "../lib/stages";
+import { hasCloseMatches, lessonPart, lessonsFor, partContext, partInfo, partOf, similarCases, similarForStage, ticketStage, whatsNew } from "../lib/memory";
 import { PartRow } from "./PartRow";
 import { LooseEmails, StageTickets } from "./Tickets";
-import { CaseBrief } from "./CaseBrief";
+import { caseSummary } from "./CaseBrief";
 import { CaseLink, PeekCase, PeekProvider } from "./Peek";
 import { T } from "./Term";
 import type { Case } from "../lib/types";
@@ -16,7 +16,6 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
   const closed = c.stage === 6;
   const [stage, setStage] = useState(Math.min(c.stage, 5));
   useEffect(() => setStage(Math.min(c.stage, 5)), [c.stage]);
-  const [briefOpen, setBriefOpen] = useState(false);
   const [guard, setGuard] = useState(false);
   const [undo, setUndo] = useState<{ from: number; to: number } | null>(null);
   const [jump, setJump] = useState<string | null>(null);
@@ -85,10 +84,9 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
   };
 
   const stepInfo = (s: number) => {
-    const nNotes = PARTS[s].reduce((n, p) => n + stickiesFor(data, c, s, p.key).length, 0);
     const open = data.tickets.filter((t) => t.case === c.id && ticketStage(t) === s && t.status === "Open").length;
     const status = closed || s < c.stage ? "Done" : s === c.stage ? "You are here" : "Not started";
-    return { nNotes, open, status };
+    return { open, status };
   };
 
   return (
@@ -102,59 +100,16 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
               </button>
             </p>
           )}
-          <div className="crumb-row">
-            <nav className="crumb" aria-label="Breadcrumb">
-              <button className="link" onClick={onCases}>
-                Cases
-              </button>{" "}
-              / <span className="cid">{c.id}</span>
-            </nav>
-            <button className="sec" onClick={() => setBriefOpen(true)}>
-              Case brief
-            </button>
-          </div>
+          <nav className="crumb" aria-label="Breadcrumb">
+            <button className="link" onClick={onCases}>
+              My cases
+            </button>{" "}
+            / <span className="cid">{c.id}</span>
+          </nav>
           <h1>
             {c.client} <em>{c.fund}</em>
           </h1>
-          <dl className="facts">
-            <div>
-              <dt>Owner</dt>
-              <dd>
-                {c.owner}
-                {!isActive(data, c.owner) && <span className="mut"> (has left)</span>}
-              </dd>
-            </div>
-            {c.ftype && (
-              <div>
-                <dt>Fund type</dt>
-                <dd>{c.ftype}</dd>
-              </div>
-            )}
-            <div>
-              <dt>Law firm</dt>
-              <dd>{c.law}</dd>
-            </div>
-            <div>
-              <dt>Fund admin</dt>
-              <dd>{c.admin}</dd>
-            </div>
-            <div>
-              <dt>Domicile</dt>
-              <dd>{c.dom.join(", ")}</dd>
-            </div>
-            <div>
-              <dt>First close</dt>
-              <dd>{fmtDate(c.close)}</dd>
-            </div>
-            {closed && c.days ? (
-              <div>
-                <dt>Took</dt>
-                <dd>
-                  {c.days} working days, {c.rounds} review rounds, {c.nigo} <T>NIGO</T> returns
-                </dd>
-              </div>
-            ) : null}
-          </dl>
+          <p className="summary">{caseSummary(data, c)}</p>
 
           {news.length > 0 && (
             <div className={"box " + (closed ? "was" : "news")}>
@@ -190,17 +145,18 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
 
         <nav className="steps" aria-label="Stages">
           {[1, 2, 3, 4, 5].map((s) => {
-            const { nNotes, open, status } = stepInfo(s);
+            const { open, status } = stepInfo(s);
             return (
               <button key={s} className="step" aria-current={s === stage ? "step" : undefined} onClick={() => setStage(s)}>
                 <b>
                   {s}. {STAGES[s]}
                 </b>
                 <span className={status === "You are here" ? "here" : ""}>{status}</span>
-                <span>
-                  {nNotes} note{nNotes === 1 ? "" : "s"}
-                  {open ? <span className="open-n"> · {open} open problem{open > 1 ? "s" : ""}</span> : ""}
-                </span>
+                {open > 0 && (
+                  <span className="open-n">
+                    {open} open problem{open > 1 ? "s" : ""}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -209,10 +165,10 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
           Stage
           <select value={stage} onChange={(e) => setStage(Number(e.target.value))}>
             {[1, 2, 3, 4, 5].map((s) => {
-              const { nNotes, open, status } = stepInfo(s);
+              const { open, status } = stepInfo(s);
               return (
                 <option key={s} value={s}>
-                  {s} of 5: {STAGES[s]} ({status.toLowerCase()}, {nNotes} notes{open ? `, ${open} open` : ""})
+                  {s} of 5: {STAGES[s]} ({status.toLowerCase()}{open ? `, ${open} open problem${open > 1 ? "s" : ""}` : ""})
                 </option>
               );
             })}
@@ -346,7 +302,6 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
           )}
         </section>
 
-        <CaseBrief c={c} open={briefOpen} onClose={() => setBriefOpen(false)} />
         <PeekCase
           id={peekId}
           from={c}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../lib/store";
-import { FUND_NUMBERS, FUND_TYPES, fmtDate, fundName, splitFundName, today } from "../lib/stages";
+import { FUND_NUMBERS, FUND_TYPES, fmtDate, fundName, today } from "../lib/stages";
 import { clientDefaults, hotspots, nextFundNumber, nextId, routeCase, whatsNew } from "../lib/memory";
 import type { Case } from "../lib/types";
 
@@ -36,7 +36,6 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
   }, [open]);
 
   const uniq = (k: "client" | "law" | "admin" | "tpl") => [...new Set(data.cases.map((c) => c[k]).filter(Boolean))].sort();
-  const seriesList = [...new Set(data.cases.map((c) => splitFundName(c.fund).series))].sort();
   const doms = [...new Set([...data.cases.flatMap((c) => c.dom), ...extraDoms])].sort();
   const addDom = () => {
     const v = otherDom.trim().replace(/\s+/g, " ");
@@ -48,12 +47,12 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
   };
   const set = (k: keyof typeof BLANK, v: string | number | string[]) => setF((x) => ({ ...x, [k]: v }));
 
-  // A known client: pre-fill the fund series, the next fund number and the fund type from their last fund.
+  // A known client: pre-fill the next fund number and the fund type from their last fund (the series, such as
+  // "Fund" or "Credit", is taken from that fund too, so nobody has to type it).
   const setClient = (client: string) => {
     const known = clientDefaults(data, client.trim());
     setF((x) => (known ? { ...x, client, series: known.series, ftype: known.ftype, number: nextFundNumber(data, client.trim(), known.series) } : { ...x, client }));
   };
-  const setSeries = (series: string) => setF((x) => ({ ...x, series, number: clientDefaults(data, x.client.trim()) ? nextFundNumber(data, x.client.trim(), series) : x.number }));
 
   const name = fundName(f.series, f.number);
   const taken = data.cases.some((c) => c.client.toLowerCase() === f.client.trim().toLowerCase() && c.fund.toLowerCase() === name.toLowerCase());
@@ -95,7 +94,6 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
           Fields marked <span className="req">*</span> are needed.
         </p>
         <datalist id="dl-client">{uniq("client").map((v) => <option key={v} value={v} />)}</datalist>
-        <datalist id="dl-series">{seriesList.map((v) => <option key={v} value={v} />)}</datalist>
         <datalist id="dl-law">{uniq("law").map((v) => <option key={v} value={v} />)}</datalist>
         <datalist id="dl-admin">{uniq("admin").map((v) => <option key={v} value={v} />)}</datalist>
         <datalist id="dl-tpl">{uniq("tpl").map((v) => <option key={v} value={v} />)}</datalist>
@@ -118,10 +116,6 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
                 <option key={t}>{t}</option>
               ))}
             </select>
-          </label>
-          <label>
-            Fund series
-            <input list="dl-series" maxLength={80} value={f.series} onChange={(e) => setSeries(e.target.value)} placeholder="e.g. Fund, Credit, Asia Fund" />
           </label>
           <label>
             Fund number
