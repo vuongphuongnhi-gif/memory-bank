@@ -146,10 +146,6 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
             <input list="dl-law" maxLength={120} value={f.law} onChange={(e) => set("law", e.target.value)} required />
           </label>
           <label>
-            Template
-            <input list="dl-tpl" maxLength={120} value={f.tpl} onChange={(e) => set("tpl", e.target.value)} placeholder="optional" />
-          </label>
-          <label>
             <span>
               Fund admin
               <Req />
@@ -163,14 +159,6 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
               {f.close && <span className="date-echo"> {fmtDate(f.close)}</span>}
             </span>
             <input type="date" value={f.close} onChange={(e) => set("close", e.target.value)} required />
-          </label>
-          <label>
-            Vehicles
-            <input type="number" min={1} max={20} value={f.veh} onChange={(e) => set("veh", Math.min(20, Math.max(1, Number(e.target.value) || 1)))} />
-          </label>
-          <label>
-            Investors (approx.)
-            <input type="number" min={1} value={f.inv} onChange={(e) => set("inv", e.target.value === "" ? "" : String(Math.max(1, Math.round(Number(e.target.value)) || 1)))} placeholder="Leave blank if not known" />
           </label>
         </div>
         <fieldset>
@@ -206,6 +194,23 @@ export function NewCase({ open, onClose, onCreated }: { open: boolean; onClose: 
             </button>
           </div>
         </fieldset>
+        <details className="more-details">
+          <summary>More details (optional)</summary>
+          <div className="two">
+          <label>
+            Template
+            <input list="dl-tpl" maxLength={120} value={f.tpl} onChange={(e) => set("tpl", e.target.value)} />
+          </label>
+          <label>
+            Vehicles
+            <input type="number" min={1} max={20} value={f.veh} onChange={(e) => set("veh", Math.min(20, Math.max(1, Number(e.target.value) || 1)))} />
+          </label>
+          <label>
+            Investors (approx.)
+            <input type="number" min={1} value={f.inv} onChange={(e) => set("inv", e.target.value === "" ? "" : String(Math.max(1, Math.round(Number(e.target.value)) || 1)))} placeholder="Leave blank if not known" />
+          </label>
+          </div>
+        </details>
 
         <div className="route">
           {route && preview ? (

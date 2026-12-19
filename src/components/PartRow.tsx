@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useStore } from "../lib/store";
 import { firstName, fmtDate, today } from "../lib/stages";
-import { needsConfirm, nextId, type Sticky, type partInfo } from "../lib/memory";
+import { needsConfirm, nextId, partOf, ticketStage, type Sticky, type partInfo } from "../lib/memory";
 import { T } from "./Term";
 import { CaseLink } from "./Peek";
+import { NewTicket, TicketCard } from "./Tickets";
 import type { Case } from "../lib/types";
 import type { Part, PartContext } from "../lib/stages";
 
@@ -13,11 +14,15 @@ interface Props {
   c: Case;
   stage: number;
   part: Part;
+  parts: Part[];
   ctx: PartContext;
   info: ReturnType<typeof partInfo>;
   of: number; // how many similar cases the counts are out of
   mostCommon: boolean;
+  startHere: boolean;
   readOnly: boolean; // closed cases are a record, not a to-do list
+  open: boolean;
+  onToggle: () => void;
   compact?: boolean; // nothing went wrong and there is nothing to read: one line
 }
 
@@ -106,13 +111,53 @@ function StickyNote({ s, readOnly }: { s: Sticky; readOnly: boolean }) {
   );
 }
 
-/** One part of the case at one stage: review it, see how often it went wrong before, and read the notes. */
-export function PartRow({ c, stage, part, ctx, info, of, mostCommon, readOnly, compact }: Props) {
+/** A tip on one part: write it, choose whether similar cases see it. */
+function PartTip({ c, stage, part, onDone }: { c: Case; stage: number; part: Part; onDone: () => void }) {
+  const { data, me, saveNote } = useStore();
+  const [text, setText] = useState("");
+  const [share, setShare] = useState(true);
+  const ready = !!text.trim();
+  const add = () => {
+    if (!ready) return;
+    saveNote({ id: nextId(data.notes.map((n) => n.id), "N-"), case: c.id, stage, part: part.key, text: text.trim(), by: me, at: today(), share });
+    onDone();
+  };
+  return (
+    <div className="mini-form">
+      <h3>Your tip on {part.label}</h3>
+      <label>
+        Tip
+        <textarea rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Ask for the owner register with the invite" autoFocus />
+      </label>
+      <label className="tick">
+        <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} /> Also show on similar cases
+      </label>
+      <div className="row">
+        <button className="sec" onClick={add} disabled={!ready}>
+          Add {firstName(me)}'s tip
+        </button>
+        <button onClick={onDone}>Cancel</button>
+        {!ready && <span className="hint">Write the tip first.</span>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One part of the case at one stage. Closed, it is one line that says how it stands: open problems, how often it went
+ * wrong on similar cases, how many notes. Opened, it shows the problems, the notes and what happened before, and lets
+ * you report a problem or add a tip on this part.
+ */
+export function PartRow({ c, stage, part, parts, ctx, info, of, mostCommon, startHere, readOnly, open, onToggle, compact }: Props) {
   const { data } = useStore();
-  const [showAll, setShowAll] = useState(false);
+  const [form, setForm] = useState<"" | "problem" | "tip">("");
   const done = !readOnly && !!data.checks[c.id]?.[`${stage}|${part.key}`];
   const anchor = partAnchor(stage, part.key);
-  const { hits, ratio, stickies, flags, base, level, openHere } = info;
+  const { hits, stickies, flags, base, level, openHere } = info;
+  const mine = data.tickets.filter((t) => t.case === c.id && ticketStage(t) === stage && partOf(t) === part.key);
+  const fixedHere = mine.filter((t) => t.status !== "Open");
+  const noMemory = flags.length > 0 || stickies.some((s) => s.kind === "advice");
+  const nNotes = stickies.length + flags.length;
 
   if (compact)
     return (
@@ -126,159 +171,138 @@ export function PartRow({ c, stage, part, ctx, info, of, mostCommon, readOnly, c
       </div>
     );
 
+  const edge = openHere.length ? "has-open" : noMemory ? "no-memory" : level === "risk" ? "risk" : "watch";
+  const bodyId = `${anchor}-body`;
   return (
-    <div className={`part ${level}` + (done ? " done" : "")} id={anchor} tabIndex={-1}>
-      <div className="part-left">
+    <div className={`part ${edge}` + (done ? " done" : "") + (open ? " is-open" : "")} id={anchor} tabIndex={-1}>
+      <div className="part-head">
         <ReviewBox c={c} stage={stage} part={part} readOnly={readOnly} />
-        <div className="part-main">
-          <b className="pname">{part.label}</b>
-          {done && <span className="chip ok">Reviewed</span>}
-          <span className="value">
-            <T>{part.value(c, ctx)}</T>
+        <button className="part-toggle" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
+          <span className="part-title">
+            <span className="pname">{part.label}</span>
+            {startHere && <span className="chip start">Start here</span>}
+            {done && <span className="chip ok">Reviewed</span>}
           </span>
-          {openHere.map((t) => (
-            <button
-              key={t.id}
-              className="link open-here"
-              onClick={() => {
-                const el = document.getElementById(`ticket-${t.id}`);
-                el?.scrollIntoView({ block: "start" });
-                el?.focus({ preventScroll: true });
-              }}
-            >
-              Open problem: {t.title}
-            </button>
-          ))}
-          {of > 0 && (
-            <div className="pain">
-              <span className="bar" aria-hidden="true">
-                <i style={{ width: `${ratio * 100}%` }} />
+          <span className="value">{part.value(c, ctx)}</span>
+          <span className="part-sum">
+            {readOnly && mine.length > 0 && (
+              <span className="chip">
+                Went wrong on this case{mine.length > 1 ? ` (${mine.length})` : ""}
               </span>
-              <span>
+            )}
+            {openHere.length > 0 && (
+              <span className="chip chip-open">
+                {openHere.length} open problem{openHere.length > 1 ? "s" : ""}
+              </span>
+            )}
+            {noMemory ? (
+              <span className="chip chip-new">No memory yet</span>
+            ) : of > 0 ? (
+              <span className="pain">
+                <span className="bar" aria-hidden="true">
+                  <i style={{ width: `${(hits.length / of) * 100}%` }} />
+                </span>
                 {hits.length ? (
-                  <>
+                  <span>
                     Went wrong on <b>{hits.length} of {of}</b> similar cases
-                  </>
+                  </span>
                 ) : (
-                  <>Fine on all {of} similar cases</>
+                  <span>Fine on all {of} similar cases</span>
                 )}
               </span>
-              {mostCommon && <span className="chip warn">Most common</span>}
-            </div>
-          )}
-          {base && base.hits > 0 && (
-            <details className="past">
-              <summary>
-                Across all {base.of} past cases: went wrong on {base.hits} {base.hits === 1 ? "case" : "cases"}
-              </summary>
-              <ul>
-                {base.top.map((t) => (
-                  <li key={t.title}>
-                    <T>{t.title}</T> {t.n > 1 && <span className="mut">({t.n} cases)</span>} <SourceLinks ids={t.cases} />
-                    {t.fix && (
-                      <div className="mut">
-                        What worked: <T>{t.fix}</T>
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-          {hits.length > 0 && (
-            <details className="past">
-              <summary>What happened on those cases</summary>
-              <ul>
-                {hits.flatMap((h) =>
-                  h.tickets.map((t) => (
-                    <li key={t.id}>
-                      <CaseLink id={h.case.id} label={h.case.client} />{" "}
-                      <T>{t.title}</T>
+            ) : null}
+            {mostCommon && <span className="chip warn">Most common</span>}
+            {nNotes > 0 && (
+              <span className="count">
+                {nNotes} note{nNotes > 1 ? "s" : ""}
+              </span>
+            )}
+          </span>
+          <span className="chev" aria-hidden="true">
+            {open ? "Close ▴" : "Open ▾"}
+          </span>
+        </button>
+      </div>
+
+      {open && (
+        <div className="part-body" id={bodyId}>
+          <div className="part-left">
+            {(readOnly ? mine : openHere).map((t) => (
+              <TicketCard key={t.id} c={c} t={t} parts={parts} readOnly={readOnly} />
+            ))}
+            {hits.length > 0 && (
+              <details className="past">
+                <summary>What happened on the {hits.length} similar cases</summary>
+                <ul>
+                  {hits.flatMap((h) =>
+                    h.tickets.map((t) => (
+                      <li key={t.id}>
+                        <CaseLink id={h.case.id} label={h.case.client} /> <T>{t.title}</T>
+                        {t.fix && (
+                          <div className="mut">
+                            What worked: <T>{t.fix}</T>
+                          </div>
+                        )}
+                      </li>
+                    )),
+                  )}
+                </ul>
+              </details>
+            )}
+            {base && base.hits > 0 && (
+              <details className="past">
+                <summary>
+                  Across all {base.of} past cases: went wrong on {base.hits} {base.hits === 1 ? "case" : "cases"}
+                </summary>
+                <ul>
+                  {base.top.map((t) => (
+                    <li key={t.title}>
+                      <T>{t.title}</T> {t.n > 1 && <span className="mut">({t.n} cases)</span>} <SourceLinks ids={t.cases} />
                       {t.fix && (
                         <div className="mut">
-                          <T>{t.fix}</T>
+                          What worked: <T>{t.fix}</T>
                         </div>
                       )}
                     </li>
-                  )),
-                )}
-              </ul>
-            </details>
-          )}
-        </div>
-      </div>
-      <div className="part-right">
-        {flags.map((f) => (
-          <div className="flag" key={f}>
-            {f}
+                  ))}
+                </ul>
+              </details>
+            )}
+            {!readOnly && fixedHere.length > 0 && (
+              <details className="past">
+                <summary>Fixed earlier on this case ({fixedHere.length})</summary>
+                {fixedHere.map((t) => (
+                  <TicketCard key={t.id} c={c} t={t} parts={parts} readOnly={readOnly} />
+                ))}
+              </details>
+            )}
+            {!readOnly &&
+              (form === "problem" ? (
+                <NewTicket c={c} stage={stage} parts={parts} preset={part.key} onDone={() => setForm("")} />
+              ) : form === "tip" ? (
+                <PartTip c={c} stage={stage} part={part} onDone={() => setForm("")} />
+              ) : (
+                <div className="row part-actions">
+                  <button className="sec" onClick={() => setForm("problem")}>
+                    Report a problem here
+                  </button>
+                  <button onClick={() => setForm("tip")}>Add a tip here</button>
+                </div>
+              ))}
           </div>
-        ))}
-        {(showAll ? stickies : stickies.slice(0, 3)).map((s) => (
-          <StickyNote key={s.id} s={s} readOnly={readOnly} />
-        ))}
-        {stickies.length > 3 && (
-          <button className="link more" onClick={() => setShowAll(!showAll)} aria-expanded={showAll}>
-            {showAll ? "Show fewer notes" : `Show ${stickies.length - 3} more note${stickies.length - 3 > 1 ? "s" : ""}`}
-          </button>
-        )}
-        {!flags.length && !stickies.length && <p className="none">No notes yet. If you learn something here, add a tip below.</p>}
-      </div>
-    </div>
-  );
-}
-
-/** One "+ Add a tip" per stage: pick the part, write the tip, choose whether similar cases see it. */
-export function StageTip({ c, stage, parts }: { c: Case; stage: number; parts: Part[] }) {
-  const { data, me, saveNote } = useStore();
-  const [open, setOpen] = useState(false);
-  const [part, setPart] = useState("");
-  const [text, setText] = useState("");
-  const [share, setShare] = useState(true);
-  const ready = !!part && !!text.trim();
-  const add = () => {
-    if (!ready) return;
-    saveNote({ id: nextId(data.notes.map((n) => n.id), "N-"), case: c.id, stage, part, text: text.trim(), by: me, at: today(), share });
-    setText("");
-    setPart("");
-    setOpen(false);
-  };
-  if (!open)
-    return (
-      <div className="stage-tip">
-        <button className="sec" onClick={() => setOpen(true)}>
-          + Add a tip
-        </button>
-        <span className="sm mut">Something worth knowing next time? It shows as {firstName(me)}'s tip.</span>
-      </div>
-    );
-  return (
-    <div className="mini-form stage-tip-form">
-      <h3>Your tip</h3>
-      <label>
-        Which part?
-        <select value={part} onChange={(e) => setPart(e.target.value)} autoFocus>
-          <option value="">Choose a part</option>
-          {parts.map((p) => (
-            <option key={p.key} value={p.key}>
-              {p.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Tip
-        <textarea rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Ask for the owner register with the invite" />
-      </label>
-      <label className="tick">
-        <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} /> Also show on similar cases
-      </label>
-      <div className="row">
-        <button className="sec" onClick={add} disabled={!ready}>
-          Add {firstName(me)}'s tip
-        </button>
-        <button onClick={() => setOpen(false)}>Cancel</button>
-        {!ready && <span className="hint">Choose a part and write the tip first.</span>}
-      </div>
+          <div className="part-right">
+            {flags.map((f) => (
+              <div className="flag" key={f}>
+                {f}
+              </div>
+            ))}
+            {stickies.map((s) => (
+              <StickyNote key={s.id} s={s} readOnly={readOnly} />
+            ))}
+            {!nNotes && <p className="none">No notes yet. If you learn something here, add a tip.</p>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

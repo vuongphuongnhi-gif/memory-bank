@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useStore } from "../lib/store";
 import { OUTCOMES, TYPES_BY_STAGE, fmtDate, today } from "../lib/stages";
-import { activeStaff, isActive, looseEmails, nextId, partyFor, quietDays, routeTicket, similarTickets, ticketStage } from "../lib/memory";
+import { activeStaff, isActive, looseEmails, nextId, partOf, partyFor, quietDays, routeTicket, similarTickets, ticketStage } from "../lib/memory";
 import { T } from "./Term";
 import { CaseLink } from "./Peek";
 import type { Case, Email, Ticket } from "../lib/types";
@@ -99,7 +99,7 @@ function Resolve({ t, onDone }: { t: Ticket; onDone: () => void }) {
   );
 }
 
-function TicketCard({ c, t, parts, readOnly }: { c: Case; t: Ticket; parts: Part[]; readOnly: boolean }) {
+export function TicketCard({ c, t, parts, readOnly }: { c: Case; t: Ticket; parts: Part[]; readOnly: boolean }) {
   const { data, me, updateTicket } = useStore();
   const [mode, setMode] = useState<"" | "fix" | "email">("");
   const emails = data.emails.filter((e) => e.ticket === t.id).sort((a, b) => a.date.localeCompare(b.date));
@@ -114,7 +114,7 @@ function TicketCard({ c, t, parts, readOnly }: { c: Case; t: Ticket; parts: Part
           <T>{t.title}</T>
         </b>
         <span className={"chip " + (open ? "chip-open" : "chip-fixed")}>{open ? "Open" : "Fixed"}</span>
-        {quiet >= 7 && <span className="chip warn">Quiet {quiet} days</span>}
+        {quiet >= 7 && <span className="chip hot">Quiet {quiet} days</span>}
       </div>
       <div className="ticket-meta">
         <T>{t.type}</T>
@@ -172,11 +172,11 @@ function TicketCard({ c, t, parts, readOnly }: { c: Case; t: Ticket; parts: Part
   );
 }
 
-function NewTicket({ c, stage, parts, onDone }: { c: Case; stage: number; parts: Part[]; onDone: () => void }) {
+export function NewTicket({ c, stage, parts, preset, onDone }: { c: Case; stage: number; parts: Part[]; preset?: string; onDone: () => void }) {
   const { data, me, saveTicket } = useStore();
   const types = TYPES_BY_STAGE[stage];
   const [type, setType] = useState(types[0]);
-  const [part, setPart] = useState("");
+  const [part, setPart] = useState(preset ?? "");
   const [title, setTitle] = useState("");
   const [what, setWhat] = useState("");
   const route = routeTicket(data, c, stage);
@@ -210,7 +210,7 @@ function NewTicket({ c, stage, parts, onDone }: { c: Case; stage: number; parts:
       <div className="two">
         <label>
           Which part?
-          <select value={part} onChange={(e) => setPart(e.target.value)} autoFocus>
+          <select value={part} onChange={(e) => setPart(e.target.value)} autoFocus={!preset}>
             <option value="">Choose a part</option>
             {parts.map((p) => (
               <option key={p.key} value={p.key}>
@@ -232,7 +232,7 @@ function NewTicket({ c, stage, parts, onDone }: { c: Case; stage: number; parts:
       </div>
       <label>
         What's the problem?
-        <input maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Counsel wants the signature pages moved" />
+        <input maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Counsel wants the signature pages moved" autoFocus={!!preset} />
       </label>
       <label>
         Details
@@ -276,33 +276,26 @@ function NewTicket({ c, stage, parts, onDone }: { c: Case; stage: number; parts:
   );
 }
 
-/** The problems on this case at this stage, with a form to report a new one. */
+/** Problems at this stage that are not on one of its parts (each part shows its own problems when it is opened). */
 export function StageTickets({ c, stage, parts, readOnly }: { c: Case; stage: number; parts: Part[]; readOnly: boolean }) {
   const { data } = useStore();
-  const [adding, setAdding] = useState(false);
+  const keys = new Set(parts.map((p) => p.key));
   const list = data.tickets
-    .filter((t) => t.case === c.id && ticketStage(t) === stage)
+    .filter((t) => t.case === c.id && ticketStage(t) === stage && !keys.has(partOf(t)))
     .sort((a, b) => (a.status === "Open" ? 0 : 1) - (b.status === "Open" ? 0 : 1) || b.opened.localeCompare(a.opened));
+  if (!list.length) return null;
   const openN = list.filter((t) => t.status === "Open").length;
   return (
     <section className="stage-tickets" aria-labelledby={`tk-${stage}`}>
-      <div className="section-head">
-        <h3 id={`tk-${stage}`}>
-          {readOnly ? "What went wrong at this stage" : "Problems at this stage"} <span className="mut">({openN ? `${openN} open, ` : ""}{list.length} in all)</span>
-        </h3>
-        {!adding && !readOnly && (
-          <button className="sec" onClick={() => setAdding(true)}>
-            + Report a problem
-          </button>
-        )}
-      </div>
-      {adding && <NewTicket c={c} stage={stage} parts={parts} onDone={() => setAdding(false)} />}
+      <h3 id={`tk-${stage}`}>
+        Other problems at this stage <span className="mut">({openN ? `${openN} open, ` : ""}{list.length} in all)</span>
+      </h3>
       {(readOnly ? list : list.filter((t) => t.status === "Open")).map((t) => (
         <TicketCard key={t.id} c={c} t={t} parts={parts} readOnly={readOnly} />
       ))}
       {!readOnly && list.length > openN && (
         <details className="fixed-list">
-          <summary>Fixed earlier at this stage ({list.length - openN})</summary>
+          <summary>Fixed earlier ({list.length - openN})</summary>
           {list
             .filter((t) => t.status !== "Open")
             .map((t) => (
@@ -310,7 +303,6 @@ export function StageTickets({ c, stage, parts, readOnly }: { c: Case; stage: nu
             ))}
         </details>
       )}
-      {!list.length && !adding && <p className="sm mut">{readOnly ? "Nothing went wrong at this stage." : "None so far."}</p>}
     </section>
   );
 }

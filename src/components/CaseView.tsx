@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useStore } from "../lib/store";
 import { PARTS, STAGES, STAGE_HINTS, fmtDate } from "../lib/stages";
-import { hasCloseMatches, isActive, lessonPart, lessonsFor, needsNow, partContext, partInfo, quietDays, similarCases, similarForStage, stickiesFor, ticketStage, whatsNew } from "../lib/memory";
-import { PartRow, StageTip, partAnchor } from "./PartRow";
+import { hasCloseMatches, isActive, lessonPart, lessonsFor, partContext, partInfo, partOf, similarCases, similarForStage, stickiesFor, ticketStage, whatsNew } from "../lib/memory";
+import { PartRow } from "./PartRow";
 import { LooseEmails, StageTickets } from "./Tickets";
 import { CaseBrief } from "./CaseBrief";
 import { CaseLink, PeekCase, PeekProvider } from "./Peek";
@@ -10,74 +10,6 @@ import { T } from "./Term";
 import type { Case } from "../lib/types";
 
 const reduceMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-/** The first thing on an open case: what needs the owner now, each one click away. */
-function NeedsNow({ c, onGo }: { c: Case; onGo: (stage: number, id: string) => void }) {
-  const { data } = useStore();
-  const n = needsNow(data, c);
-  const shown = n.open.slice(0, 4);
-  const empty = !n.open.length && !n.risky && !n.loose;
-  return (
-    <section className="needs" aria-labelledby="needs-h">
-      <h2 id="needs-h">Needs you now</h2>
-      {empty ? (
-        <p className="sm">Nothing open. Review the parts of {STAGES[n.stage]} below, then move to the next stage.</p>
-      ) : (
-        <ul>
-          {shown.map((t) => {
-            const q = quietDays(data, t);
-            return (
-              <li className="need prob" key={t.id}>
-                <span className="need-kind">Open problem</span>
-                <span className="need-text">
-                  <b>
-                    <T>{t.title}</T>
-                  </b>
-                  <span className="mut">
-                    {STAGES[ticketStage(t)]} · with {t.to ?? t.by}
-                    {q >= 7 ? ` · quiet ${q} days` : ""}
-                  </span>
-                </span>
-                <button className="sec" onClick={() => onGo(ticketStage(t), `ticket-${t.id}`)} aria-label={`Go to problem: ${t.title}`}>
-                  Go<span className="go-long"> to problem</span>
-                </button>
-              </li>
-            );
-          })}
-          {n.open.length > shown.length && <li className="need more sm mut">and {n.open.length - shown.length} more open problems in the stages below</li>}
-          {n.risky && (
-            <li className="need risk">
-              <span className="need-kind">Watch</span>
-              <span className="need-text">
-                <b>{n.risky.part.label}</b>
-                <span className="mut">
-                  {n.risky.hits ? `Went wrong on ${n.risky.hits} of ${n.risky.of} similar cases` : "The team has no memory of this yet"} · {STAGES[n.stage]}
-                </span>
-              </span>
-              <button className="sec" onClick={() => onGo(n.stage, partAnchor(n.stage, n.risky!.part.key))} aria-label={`Go to part: ${n.risky.part.label}`}>
-                Go<span className="go-long"> to part</span>
-              </button>
-            </li>
-          )}
-          {n.loose > 0 && (
-            <li className="need mail">
-              <span className="need-kind">Emails</span>
-              <span className="need-text">
-                <b>
-                  {n.loose} email{n.loose > 1 ? "s" : ""} not on a problem yet
-                </b>
-                <span className="mut">File them so the next case can find them</span>
-              </span>
-              <button className="sec" onClick={() => onGo(0, "loose-emails")} aria-label="Go to the emails not on a problem yet">
-                Go<span className="go-long"> to emails</span>
-              </button>
-            </li>
-          )}
-        </ul>
-      )}
-    </section>
-  );
-}
 
 export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; onCases: () => void; back: Case | null; onBack: () => void; onOpenCase: (id: string) => void }) {
   const { data, me, updateCase } = useStore();
@@ -89,6 +21,9 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
   const [undo, setUndo] = useState<{ from: number; to: number } | null>(null);
   const [jump, setJump] = useState<string | null>(null);
   const [peekId, setPeekId] = useState<string | null>(null);
+  // One part open at a time: the page stays short and you click into the part you want.
+  const [openPart, setOpenPart] = useState<string | null>(null);
+  useEffect(() => setOpenPart(null), [stage]);
 
   // After a stage change, scroll to what the person asked for once the new stage is on screen.
   useEffect(() => {
@@ -101,11 +36,6 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
     }
     setJump(null);
   }, [jump, stage]);
-  const goTo = (s: number, id: string) => {
-    if (s) setStage(s);
-    setGuard(false);
-    setJump(id);
-  };
 
   const similar = similarCases(data, c);
   const simHere = similarForStage(similar, c, stage);
@@ -117,8 +47,20 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
 
   const rows = parts.map((p) => ({ p, info: partInfo(data, c, stage, p.key, simHere, weak) }));
   const maxHits = Math.max(0, ...rows.map((r) => r.info.hits.length));
-  const attention = rows.filter((r) => r.info.level !== "safe");
-  const safe = rows.filter((r) => r.info.level === "safe");
+  // Parts that need a look, most urgent first: an open problem, then how often it went wrong, then notes.
+  // On a closed case, a part this case had a problem on always shows, so its record can be opened.
+  const ownProblems = (key: string) => data.tickets.filter((t) => t.case === c.id && ticketStage(t) === stage && partOf(t) === key).length;
+  const attention = rows
+    .filter((r) => r.info.level !== "safe" || (closed && ownProblems(r.p.key) > 0))
+    .sort(
+      (a, b) =>
+        (closed ? ownProblems(b.p.key) - ownProblems(a.p.key) : 0) ||
+        b.info.openHere.length - a.info.openHere.length ||
+        b.info.ratio - a.info.ratio ||
+        b.info.stickies.length - a.info.stickies.length,
+    );
+  const startKey = !closed && stage === c.stage ? attention.find((r) => !checks[`${stage}|${r.p.key}`])?.p.key : undefined;
+  const safe = rows.filter((r) => !attention.includes(r));
   const keys = new Set(parts.map((p) => p.key));
   const otherLessons = lessonsFor(data, c).filter((l) => l.stage === stage && !keys.has(lessonPart(l)));
   const reviewed = parts.filter((p) => checks[`${stage}|${p.key}`]);
@@ -214,8 +156,6 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
             ) : null}
           </dl>
 
-          {!closed && <NeedsNow c={c} onGo={goTo} />}
-
           {news.length > 0 && (
             <div className={"box " + (closed ? "was" : "news")}>
               <span className="label">{closed ? "What was new on this case" : "New this time"}</span>
@@ -234,15 +174,18 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
               Nothing in the past is very like this case, so the counts come from the nearest cases and are rough. Blue notes say what to ask first.
             </p>
           )}
-          <p className="similar">
-            <span>
-              Compared with {similar.length} similar {closed ? "closed" : "past"} cases:
-            </span>{" "}
-            {similar.map((x) => (
-              <CaseLink key={x.id} id={x.id} label={x.client} />
-            ))}
-            <span className="mut"> Similar means the same law firm, fund admin, client, fund type or domicile. Click a case to see what happened on it.</span>
-          </p>
+          <details className="similar">
+            <summary>
+              Compared with {similar.length} similar {closed ? "closed" : "past"} case{similar.length === 1 ? "" : "s"}
+              {similar.length > 0 && similar.length < 5 && !weak ? " (few, so the counts are rough)" : ""}
+            </summary>
+            <p className="sm mut">Similar means the same law firm, fund admin, client, fund type or domicile. Click a case to see what happened on it.</p>
+            <p className="chips">
+              {similar.map((x) => (
+                <CaseLink key={x.id} id={x.id} label={x.client} />
+              ))}
+            </p>
+          </details>
         </header>
 
         <nav className="steps" aria-label="Stages">
@@ -256,7 +199,7 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
                 <span className={status === "You are here" ? "here" : ""}>{status}</span>
                 <span>
                   {nNotes} note{nNotes === 1 ? "" : "s"}
-                  {open ? <span className="open-n"> · {open} open</span> : ""}
+                  {open ? <span className="open-n"> · {open} open problem{open > 1 ? "s" : ""}</span> : ""}
                 </span>
               </button>
             );
@@ -313,8 +256,23 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
             )}
           </div>
 
+          {attention.length > 0 && <p className="sm mut parts-hint">Open a part to see its problems, what went wrong on similar cases and what fixed it.</p>}
           {attention.map(({ p, info }) => (
-            <PartRow key={p.key} c={c} stage={stage} part={p} ctx={ctx} info={info} of={simHere.length} mostCommon={maxHits > 0 && info.hits.length === maxHits} readOnly={closed} />
+            <PartRow
+              key={p.key}
+              c={c}
+              stage={stage}
+              part={p}
+              parts={parts}
+              ctx={ctx}
+              info={info}
+              of={simHere.length}
+              mostCommon={maxHits > 0 && info.hits.length === maxHits}
+              startHere={p.key === startKey}
+              readOnly={closed}
+              open={openPart === p.key}
+              onToggle={() => setOpenPart(openPart === p.key ? null : p.key)}
+            />
           ))}
           {safe.length > 0 && (
             <div className="safe-group">
@@ -322,14 +280,14 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
                 No past problems <span className="mut">({safe.length})</span>
               </h3>
               {safe.map(({ p, info }) => (
-                <PartRow key={p.key} c={c} stage={stage} part={p} ctx={ctx} info={info} of={simHere.length} mostCommon={false} readOnly={closed} compact />
+                <PartRow key={p.key} c={c} stage={stage} part={p} parts={parts} ctx={ctx} info={info} of={simHere.length} mostCommon={false} startHere={false} readOnly={closed} open={false} onToggle={() => {}} compact />
               ))}
             </div>
           )}
           {otherLessons.length > 0 && (
-            <div className="part watch other">
-              <b className="pname">Other things to check</b>
-              <div className="part-right">
+            <details className="other-things">
+              <summary>Other things to check at this stage ({otherLessons.length})</summary>
+              <div className="other-list">
                 {otherLessons.map((l) => (
                   <div className="sticky lesson" key={l.id} title={l.id}>
                     <span className="tag">Team lesson</span>
@@ -343,11 +301,10 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
                   </div>
                 ))}
               </div>
-            </div>
+            </details>
           )}
-          {!closed && <StageTip key={`tip-${stage}`} c={c} stage={stage} parts={parts} />}
-
           <StageTickets key={`tk-${stage}`} c={c} stage={stage} parts={parts} readOnly={closed} />
+          {!closed && <LooseEmails c={c} />}
 
           <div className="stage-nav">
             {stage > 1 ? <button onClick={() => setStage(stage - 1)}>← See {STAGES[stage - 1]}</button> : <span />}
@@ -389,7 +346,6 @@ export function CaseView({ c, onCases, back, onBack, onOpenCase }: { c: Case; on
           )}
         </section>
 
-        <LooseEmails c={c} />
         <CaseBrief c={c} open={briefOpen} onClose={() => setBriefOpen(false)} />
         <PeekCase
           id={peekId}
