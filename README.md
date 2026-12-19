@@ -18,8 +18,10 @@ of people who have left, so each new case starts from zero, and nobody can see w
 
 ## How it works
 
-1. **Pick who you are, then open or create a case.** The start screen shows "I am", "+ New case" and only your own
-   open cases (search finds any case, open or closed). Under the case title, one short paragraph says what the case is:
+1. **Type your name, press Enter, and you are on your case.** The welcome screen asks "What's your name?". A teammate's
+   name makes you that teammate; any other name takes over the sample case owner (Linh Pham in the sample data), so you
+   land on C-131 as its owner. After that, the start screen shows "+ New case" and only your own open cases (search
+   finds any case, open or closed), and "Change name" asks again. Under the case title, one short paragraph says what the case is:
    fund type, domicile, lawyers, fund admin, owner and first close. That is the only place these facts appear.
    The case opens on the stage it is at; the stage cards say which stages still have open problems, and the part to
    start with is marked "Start here". To create a case, enter the client, fund type (private equity, venture capital,
@@ -131,10 +133,10 @@ keeps its emails together, and when fixed its one line of "what worked" becomes 
 
 ## Data and storage
 
-This demo has **no sign-in** (pick who you are under "I am") and saves everything in the visitor's browser
+This demo has **no sign-in** (you type your name on the welcome screen) and saves everything in the visitor's browser
 (localStorage), starting from the sample data, so anyone can try it without an account. That also means a teammate on
 another computer does not see your changes: use **Download data** (in the "Data and help" menu) and have them use **Load data from a file**
-(the file is checked first, and nothing is loaded if anything is missing). "Reset to sample data" starts over.
+(the file is checked first, and nothing is loaded if anything is missing). "Reset to sample data" starts over and asks for a name again.
 
 To share one memory across a team, replace `src/lib/store.tsx` with calls to a shared API and database.
 Nothing else changes: all the matching logic lives in `src/lib/memory.ts`. In production, tickets and emails would
