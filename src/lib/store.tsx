@@ -5,6 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import seed from "../data/seed.json";
 import type { Case, Data, Email, Note, Ticket } from "./types";
+import { SAMPLE_OWNER, cleanName, renamePerson, teamMember } from "./names";
 
 const KEY = "memory-bank:v1";
 
@@ -12,6 +13,25 @@ function seedData(): Data {
   const s = structuredClone(seed) as unknown as Omit<Data, "checks">;
   return { ...s, checks: {}, confirms: {} };
 }
+
+/** The sample data, with the sample case owner under the name the visitor gave. */
+const sample = (you: string) => renamePerson(seedData(), SAMPLE_OWNER, you);
+
+const read = (k: string) => {
+  try {
+    return localStorage.getItem(k) ?? "";
+  } catch {
+    return "";
+  }
+};
+const write = (k: string, v: string) => {
+  try {
+    if (v) localStorage.setItem(k, v);
+    else localStorage.removeItem(k);
+  } catch {
+    /* private mode: keep working in memory */
+  }
+};
 
 /** What people saved wins; anything added to the sample data since they last visited is added alongside it. */
 export function mergeSaved(base: Data, saved: Pick<Data, "cases" | "tickets" | "emails" | "notes"> & { checks?: Data["checks"]; confirms?: Data["confirms"] }): Data {
@@ -37,7 +57,7 @@ const str = (x: unknown) => typeof x === "string";
  * Checks a data file someone loads (for example one a teammate downloaded) before it replaces what is in this browser.
  * Returns the merged data, or a plain sentence saying what is wrong with the file.
  */
-export function parseImport(raw: string): { data: Data } | { error: string } {
+export function parseImport(raw: string, you = SAMPLE_OWNER): { data: Data } | { error: string } {
   let obj: unknown;
   try {
     obj = JSON.parse(raw);
@@ -60,15 +80,15 @@ export function parseImport(raw: string): { data: Data } | { error: string } {
   if (bad) return { error: `${String(bad[0])[0].toUpperCase() + String(bad[0]).slice(1)} number ${(bad[1] as number) + 1} in the file is missing information, so nothing was loaded.` };
   const checks = isObj(obj.checks) ? (obj.checks as Data["checks"]) : {};
   const confirms = isObj(obj.confirms) ? (obj.confirms as Data["confirms"]) : {};
-  return { data: mergeSaved(seedData(), { cases: obj.cases as Case[], tickets: obj.tickets as Ticket[], emails: obj.emails as Email[], notes: obj.notes as Note[], checks, confirms }) };
+  return { data: mergeSaved(sample(you), { cases: obj.cases as Case[], tickets: obj.tickets as Ticket[], emails: obj.emails as Email[], notes: obj.notes as Note[], checks, confirms }) };
 }
 
-function load(): Data {
+function load(you: string): Data {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const saved = JSON.parse(raw) as Partial<Data>;
-      const base = seedData();
+      const base = sample(you);
       const ok = ["cases", "tickets", "emails", "notes"].every((k) => Array.isArray((saved as Record<string, unknown>)[k]));
       if (!ok) return base;
       // Lessons and staff always come from the latest sample data. For everything else, what people saved wins,
@@ -78,13 +98,19 @@ function load(): Data {
   } catch {
     /* storage unavailable or corrupt: start from the sample data */
   }
-  return seedData();
+  return sample(you);
 }
 
 interface Store {
   data: Data;
+  /** Who is using the app; "" until they type their name on the welcome screen. */
   me: string;
-  setMe: (n: string) => void;
+  /** The name the sample case owner goes by now (the last new name typed). */
+  you: string;
+  /** Takes a typed name. Returns the name used and whose cases it now owns in the data before the change, or an error. */
+  enter: (raw: string) => { name: string; was: string } | { error: string };
+  /** Forgets the name, so the welcome screen asks again. */
+  leave: () => void;
   saveCase: (c: Case) => void;
   updateCase: (id: string, patch: Partial<Case>) => void;
   saveTicket: (t: Ticket) => void;
@@ -103,14 +129,10 @@ interface Store {
 const Ctx = createContext<Store | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [data, setData] = useState<Data>(load);
-  const [me, setMeState] = useState<string>(() => {
-    try {
-      return localStorage.getItem(KEY + ":me") || "Linh Pham";
-    } catch {
-      return "Linh Pham";
-    }
-  });
+  // you = the name the sample case owner goes by now; me = who is using the app ("" = not said yet).
+  const [you, setYouState] = useState<string>(() => read(KEY + ":you") || SAMPLE_OWNER);
+  const [data, setData] = useState<Data>(() => load(you));
+  const [me, setMeState] = useState<string>(() => read(KEY + ":name"));
 
   useEffect(() => {
     try {
@@ -123,11 +145,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const setMe = useCallback((n: string) => {
     setMeState(n);
-    try {
-      localStorage.setItem(KEY + ":me", n);
-    } catch {
-      /* ignore */
-    }
+    write(KEY + ":name", n);
+  }, []);
+  const setYou = useCallback((n: string) => {
+    setYouState(n);
+    write(KEY + ":you", n === SAMPLE_OWNER ? "" : n);
   }, []);
 
   const upsert = <T extends { id: string }>(list: T[], item: T) => (list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item]);
@@ -137,7 +159,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     () => ({
       data,
       me,
-      setMe,
+      you,
+      enter: (raw) => {
+        const name = cleanName(raw);
+        if (!name) return { error: "Type your name using letters, for example Nhi Vuong." };
+        // Someone on the team: you become them.
+        const member = teamMember(data, name);
+        if (member) {
+          setMe(member);
+          return { name: member, was: member };
+        }
+        // Anyone else takes over the sample case owner's cases, unless the name is already used for something else.
+        if (JSON.stringify(data).includes(JSON.stringify(name))) return { error: "That name is already used in the sample data. Try your full name." };
+        setData((d) => renamePerson(d, you, name));
+        setYou(name);
+        setMe(name);
+        return { name, was: you };
+      },
+      leave: () => setMe(""),
       saveCase: (c) => setData((d) => ({ ...d, cases: upsert(d.cases, c) })),
       updateCase: (id, p) => setData((d) => ({ ...d, cases: patch(d.cases, id, p) })),
       saveTicket: (t) => setData((d) => ({ ...d, tickets: upsert(d.tickets, t) })),
@@ -148,7 +187,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       deleteNote: (id) => setData((d) => ({ ...d, notes: d.notes.filter((n) => n.id !== id) })),
       confirm: (id) => setData((d) => ({ ...d, confirms: { ...d.confirms, [id]: { by: me, at: new Date().toISOString().slice(0, 10) } } })),
       setCheck: (caseId, key, on) => setData((d) => ({ ...d, checks: { ...d.checks, [caseId]: { ...(d.checks[caseId] ?? {}), [key]: on } } })),
-      reset: () => setData(seedData()),
+      // A full reset: the sample data as it first was, and the welcome screen asks for a name again.
+      reset: () => {
+        setData(seedData());
+        setYou(SAMPLE_OWNER);
+        setMe("");
+      },
       importData: (next) => setData(next),
       exportJson: () => {
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -159,7 +203,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       },
     }),
-    [data, me, setMe],
+    [data, me, you, setMe, setYou],
   );
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
