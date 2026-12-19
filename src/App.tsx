@@ -124,6 +124,25 @@ export default function App() {
   const [newOpen, setNewOpen] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [glossOpen, setGlossOpen] = useState(false);
+  // The data tools sit in a menu in the header (in the case list on a phone); it closes on Escape or a click outside.
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: Event) => {
+      const m = menuRef.current;
+      if (!m?.open) return;
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !m.contains(e.target as Node)) m.open = false;
+    };
+    addEventListener("keydown", close);
+    addEventListener("click", close);
+    return () => {
+      removeEventListener("keydown", close);
+      removeEventListener("click", close);
+    };
+  }, []);
+  const openGlossary = () => {
+    if (menuRef.current) menuRef.current.open = false;
+    setGlossOpen(true);
+  };
   // Where you jumped from with "Open full case", so a "Back to …" link can take you there.
   const [back, setBack] = useState<string | null>(null);
 
@@ -167,6 +186,12 @@ export default function App() {
             Memory Bank<span className="slash">/ Case desk</span>
           </b>
           <WhoAmI className="desk-only" />
+          <details className="data-menu desk-only" ref={menuRef}>
+            <summary>Data and help</summary>
+            <div className="data-pop">
+              <DataTools onGlossary={() => openGlossary()} />
+            </div>
+          </details>
           <button className="sec new-btn" onClick={() => setNewOpen(true)}>
             + <span className="new-long">New case</span>
             <span className="new-short">New</span>
@@ -182,7 +207,9 @@ export default function App() {
           </div>
           <WhoAmI className="phone-only" />
           <CaseList current={c?.id ?? ""} onPick={pick} />
-          <DataTools onGlossary={() => setGlossOpen(true)} />
+          <div className="phone-tools">
+            <DataTools onGlossary={() => openGlossary()} />
+          </div>
         </aside>
         {listOpen && <button className="scrim" aria-label="Close the case list" onClick={() => setListOpen(false)} />}
         <main>{c ? <CaseView key={c.id} c={c} onCases={showCases} back={backCase} onBack={() => backCase && pick(backCase.id)} onOpenCase={openCase} /> : <p>No cases yet. Choose “+ New case”.</p>}</main>
